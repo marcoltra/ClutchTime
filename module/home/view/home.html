@@ -1,0 +1,72 @@
+<style>
+    .swiper-slide img {
+        width: 100%;
+        object-fit: cover;
+        border-radius: 8px;
+        display: block;
+    }
+    .swiper-eventos .swiper-slide img { height: 300px; }
+    .swiper-ciudades .swiper-slide img,
+    .swiper-categorias .swiper-slide img,
+    .swiper-partidos .swiper-slide img { height: 120px; }
+    
+    .swiper-equipos .swiper-slide img {
+        height: 90px;
+        object-fit: contain;
+        background: transparent;
+    }
+
+    .swiper-slide h5 {
+        text-align: center;
+        margin-top: 6px;
+        font-size: 0.85rem;
+        color: #F5F0E8;
+    }
+    .cat {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-weight: 900;
+        text-transform: uppercase;
+        color: #FF5C00;
+        margin-bottom: 8px;
+    }
+    .swiper-section { padding: 20px 0; }
+</style>
+
+<!-- CARRUSEL EVENTOS -->
+<div class="swiper swiper-eventos">
+    <div class="swiper-wrapper"></div>
+    <div class="swiper-pagination"></div>
+    <div class="swiper-button-prev"></div>
+    <div class="swiper-button-next"></div>
+</div>
+
+<!-- CIUDADES -->
+<section class="swiper-section">
+    <h2 class="cat">Ciudades</h2>
+    <div class="swiper swiper-ciudades">
+        <div class="swiper-wrapper"></div>
+        <div class="swiper-button-prev"></div>
+        <div class="swiper-button-next"></div>
+    </div>
+</section>
+
+<!-- CATEGORIAS -->
+<section class="swiper-section">
+    <h2 class="cat">Categorias</h2>
+    <div class="swiper swiper-categorias">
+        <div class="swiper-wrapper"></div>
+        <div class="swiper-button-prev"></div>
+        <div class="swiper-button-next"></div>
+    </div>
+</section>
+
+<!-- EQUIPOS -->
+<section class="swiper-section">
+    <h2 class="cat">Equipos</h2>
+    <div class="swiper swiper-equipos">
+        <div class="swiper-wrapper"></div>
+        <div class="swiper-button-prev"></div>
+        <div class="swiper-button-next"></div>
+    </div>
+</section>
+
