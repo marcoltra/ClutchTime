@@ -507,7 +507,7 @@
       margin: 0 auto;
       color: rgba(255,255,255,.15);
       font-family: var(--font-display);
-      font-size: 6rem;
+      font-size: 1.5rem;
       font-weight: 900;
       text-transform: uppercase;
       letter-spacing: -.02em;
@@ -522,31 +522,6 @@
      HEADER
 ═══════════════════════════════════════════════════════════ -->
 <header id="site-header">
-
-  <!-- ① Topbar de utilidades -->
-  <div class="header-topbar">
-    <div class="header-topbar__left">
-      <a href="#" class="topbar-live">En vivo ahora · 3 partidos</a>
-      <a href="#">
-        <svg class="topbar-icon" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
-        Noticias
-      </a>
-      <a href="#">
-        <svg class="topbar-icon" viewBox="0 0 24 24"><path d="M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z"/></svg>
-        Calendario
-      </a>
-    </div>
-    <div class="header-topbar__right">
-      <a href="#">Iniciar sesión</a>
-      <div class="topbar-divider"></div>
-      <a href="#">Registrarse</a>
-      <div class="topbar-divider"></div>
-      <a href="#">
-        <svg class="topbar-icon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
-        Watch
-      </a>
-    </div>
-  </div>
 
   <!-- ② Barra principal -->
   <div class="header-main">
