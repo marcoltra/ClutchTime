@@ -64,106 +64,66 @@ function buildLogoBox(logo, abr, color, size) {
     '</div>';
 }
 
-function buildSlideVS(item) {
-    var cl = item.color_local    || '#FF5C00';
-    var cv = item.color_visitante || '#3B82F6';
-    var abrl = item.abr_local    || (item.equipo_local    || '').substring(0, 3).toUpperCase();
-    var abrv = item.abr_visitante || (item.equipo_visitante || '').substring(0, 3).toUpperCase();
+function buildSlideEntrada(item) {
+    var slides = [];
+    var fb = 'font-family:\'Barlow Condensed\',sans-serif;font-weight:900;';
 
-    return '<div class="tc-slide">' +
-        '<div class="tc-vs-cover" style="background:linear-gradient(135deg,' + cl + '44 0%,#0d0d0d 42%,#0d0d0d 58%,' + cv + '44 100%)">' +
-            '<div class="tc-vs-team-block">' +
-                buildLogoBox(item.logo_local, abrl, cl, 64) +
-                '<span class="tc-vs-team-name" style="color:' + cl + '">' + abrl + '</span>' +
-            '</div>' +
+    if (item.id_item && item.id_item.indexOf('p-') === 0) {
+        var cl   = item.color_local     || '#FF5C00';
+        var cv   = item.color_visitante || '#3B82F6';
+        var abrl = item.abr_local    || (item.equipo_local    || '').substring(0, 3).toUpperCase();
+        var abrv = item.abr_visitante || (item.equipo_visitante || '').substring(0, 3).toUpperCase();
+
+        slides.push('<div class="tc-slide"><div class="tc-vs-cover" style="background:linear-gradient(135deg,' + cl + '44 0%,#0d0d0d 42%,#0d0d0d 58%,' + cv + '44 100%)">' +
+            '<div class="tc-vs-team-block">' + buildLogoBox(item.logo_local, abrl, cl, 64) + '<span class="tc-vs-team-name" style="color:' + cl + '">' + abrl + '</span></div>' +
             '<span class="tc-vs-badge">VS</span>' +
-            '<div class="tc-vs-team-block">' +
-                buildLogoBox(item.logo_visitante, abrv, cv, 64) +
-                '<span class="tc-vs-team-name" style="color:' + cv + '">' + abrv + '</span>' +
-            '</div>' +
-        '</div>' +
-    '</div>';
-}
+            '<div class="tc-vs-team-block">' + buildLogoBox(item.logo_visitante, abrv, cv, 64) + '<span class="tc-vs-team-name" style="color:' + cv + '">' + abrv + '</span></div>' +
+            '</div></div>');
 
-function buildSlideTeam(nombre, abr, logo, color, role) {
-    return '<div class="tc-slide">' +
-        '<div class="tc-team-cover" style="background:linear-gradient(160deg,' + color + '22 0%,#141414 100%)">' +
-            '<div class="tc-team-big-badge" style="border-color:' + color + ';background:' + color + '18">' +
-                '<img src="' + (logo || '') + '" alt="' + abr + '" ' +
-                     'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-                '<span class="tc-logo-fb" style="color:' + color + ';font-family:\'Barlow Condensed\',sans-serif;font-weight:900;font-size:1.3rem;display:none">' + abr + '</span>' +
-            '</div>' +
-            '<span class="tc-team-full-name">' + nombre + '</span>' +
-            '<span class="tc-team-role-tag">' + (role || 'Equipo') + '</span>' +
-        '</div>' +
-    '</div>';
-}
+        [[item.equipo_local, abrl, item.logo_local, cl, 'Local'], [item.equipo_visitante, abrv, item.logo_visitante, cv, 'Visitante']].forEach(function (t) {
+            slides.push('<div class="tc-slide"><div class="tc-team-cover" style="background:linear-gradient(160deg,' + t[3] + '22 0%,#141414 100%)">' +
+                '<div class="tc-team-big-badge" style="border-color:' + t[3] + ';background:' + t[3] + '18">' +
+                '<img src="' + (t[2] || '') + '" alt="' + t[1] + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
+                '<span class="tc-logo-fb" style="color:' + t[3] + ';' + fb + 'font-size:1.3rem;display:none">' + t[1] + '</span></div>' +
+                '<span class="tc-team-full-name">' + t[0] + '</span><span class="tc-team-role-tag">' + t[4] + '</span></div></div>');
+        });
 
-function buildSlidePlayer(nombre, apellido, numero, posicion, imagen, color) {
-    var initials = (nombre ? nombre.charAt(0) : '') + (apellido ? apellido.charAt(0) : '');
-    return '<div class="tc-slide">' +
-        '<div class="tc-player-cover" style="background:linear-gradient(135deg,' + color + '1a 0%,#141414 100%)">' +
-            '<div class="tc-player-avatar-lg" style="border-color:' + color + ';background:' + color + '15">' +
-                '<img src="' + (imagen || '') + '" alt="' + nombre + '" ' +
-                     'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-                '<span class="tc-logo-fb" style="color:' + color + ';font-family:\'Barlow Condensed\',sans-serif;font-weight:900;font-size:1.4rem;display:none">' + initials + '</span>' +
-            '</div>' +
-            '<div class="tc-player-info">' +
-                '<span class="tc-player-num-lg" style="color:' + color + '">#' + numero + '</span>' +
-                '<span class="tc-player-fullname">' + nombre + ' ' + apellido + '</span>' +
-                '<span class="tc-player-posicion">' + posicion + '</span>' +
-            '</div>' +
-        '</div>' +
-    '</div>';
-}
+        var ps = [];
+        [[item.fotos_local, cl], [item.fotos_visitante, cv]].forEach(function (team) {
+            if (!team[0]) return;
+            team[0].split('|').filter(Boolean).forEach(function (url, i) {
+                ps.push('<div class="tc-slide"><div class="tc-player-cover" style="background:linear-gradient(135deg,' + team[1] + '1a 0%,#141414 100%)">' +
+                    '<div class="tc-player-avatar-lg" style="border-color:' + team[1] + ';background:' + team[1] + '15">' +
+                    '<img src="' + url + '" alt="Jugador ' + (i+1) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
+                    '<span class="tc-logo-fb" style="color:' + team[1] + ';' + fb + 'font-size:1.4rem;display:none">J' + (i+1) + '</span></div>' +
+                    '<div class="tc-player-info"><span class="tc-player-num-lg" style="color:' + team[1] + '">#' + (i+1) + '</span>' +
+                    '<span class="tc-player-fullname">Jugador #' + (i+1) + '</span></div></div></div>');
+            });
+        });
+        ps.slice(0, 6).forEach(function (s) { slides.push(s); });
 
-function buildSlideEventType(tipoEvento, titulo) {
-    var style = EVENT_STYLES[tipoEvento] || EVENT_STYLES['Otro'];
-    return '<div class="tc-slide">' +
-        '<div class="tc-event-cover" style="background:linear-gradient(160deg,' + style.color + '25 0%,#141414 100%)">' +
+    } else {
+        var style = EVENT_STYLES[item.tipo_evento] || EVENT_STYLES['Otro'];
+        if (item.imagen_url) {
+            slides.push('<div class="tc-slide"><div class="tc-img-slide-wrap">' +
+                '<img src="' + item.imagen_url + '" class="tc-img-slide" alt="' + (item.tipo_evento || item.titulo || '') + '" ' +
+                'onerror="this.closest(\'.tc-img-slide-wrap\').style.display=\'none\'">' +
+                '<div class="tc-img-slide-overlay"><span class="tc-img-slide-label">' + (item.tipo_evento || item.titulo || '') + '</span></div>' +
+                '</div></div>');
+        }
+        slides.push('<div class="tc-slide"><div class="tc-event-cover" style="background:linear-gradient(160deg,' + style.color + '25 0%,#141414 100%)">' +
             '<span class="tc-event-icon">' + style.icon + '</span>' +
-            '<span class="tc-event-type-name" style="color:' + style.color + '">' + tipoEvento + '</span>' +
-            '<span class="tc-event-sub">' + (titulo || '') + '</span>' +
-        '</div>' +
-    '</div>';
-}
+            '<span class="tc-event-type-name" style="color:' + style.color + '">' + (item.tipo_evento || 'Otro') + '</span>' +
+            '<span class="tc-event-sub">' + (item.titulo || '') + '</span>' +
+            '</div></div>');
+    }
 
-function buildSlideEventImg(imgUrl, label) {
-    return '<div class="tc-slide">' +
-        '<div class="tc-img-slide-wrap">' +
-            '<img src="' + imgUrl + '" class="tc-img-slide" alt="' + (label || '') + '" ' +
-                 'onerror="this.closest(\'.tc-img-slide-wrap\').style.display=\'none\'">' +
-            '<div class="tc-img-slide-overlay">' +
-                '<span class="tc-img-slide-label">' + (label || '') + '</span>' +
-            '</div>' +
-        '</div>' +
-    '</div>';
+    return slides;
 }
 
 function buildCarousel(item) {
-    var cid = 'car-' + item.id_item.replace(/-/g, '');
-    var slides = [];
-
-    if (item.id_item.indexOf('p-') === 0) {
-        /* Partidos */
-        slides.push(buildSlideVS(item));
-        slides.push(buildSlideTeam(
-            item.equipo_local, item.abr_local, item.logo_local, item.color_local || '#FF5C00', 'Local'
-        ));
-        slides.push(buildSlideTeam(
-            item.equipo_visitante, item.abr_visitante, item.logo_visitante, item.color_visitante || '#3B82F6', 'Visitante'
-        ));
-        /* Jugadores: fotos_local y fotos_visitante son strings 'url|url|url' */
-        var playerSlides = buildPlayerSlides(item);
-        for (var i = 0; i < playerSlides.length; i++) slides.push(playerSlides[i]);
-
-    } else {
-        /* Eventos */
-        if (item.imagen_url) {
-            slides.push(buildSlideEventImg(item.imagen_url, item.tipo_evento || item.titulo));
-        }
-        slides.push(buildSlideEventType(item.tipo_evento || 'Otro', item.titulo));
-    }
+    var cid    = 'car-' + item.id_item.replace(/-/g, '');
+    var slides = buildSlideEntrada(item);
 
     if (slides.length === 0) return '';
 
@@ -184,18 +144,6 @@ function buildCarousel(item) {
     '</div>';
 }
 
-function buildPlayerSlides(item) {
-    function parse(str, color) {
-        if (!str) return [];
-        return str.split('|').filter(Boolean).map(function (url, i) {
-            return buildSlidePlayer('Jugador', '#' + (i + 1), i + 1, '', url, color);
-        });
-    }
-    return parse(item.fotos_local,     item.color_local     || '#FF5C00')
-        .concat(parse(item.fotos_visitante, item.color_visitante || '#3B82F6'))
-        .slice(0, 6);
-}
-
 function goToSlide($car, idx) {
     var count = parseInt($car.data('count')) || 1;
     idx = ((idx % count) + count) % count;
@@ -208,7 +156,7 @@ function goToSlide($car, idx) {
 function renderItems(data) {
     var $grid = $('#shop-tickets-grid');
     $grid.empty();
-    destroyDetailMap();
+    if (detailMap) { detailMap.remove(); detailMap = null; }
     $('#shop-ticket-detail').hide().empty();
     $('.shop-main-map-wrap').show();
     $grid.show();
@@ -225,7 +173,8 @@ function renderItems(data) {
         var fechaStr  = t.fecha ? formatFecha(t.fecha) : '';
         var horaStr   = t.hora  ? ' · ' + t.hora.substring(0, 5) + 'h' : '';
         var lugarStr  = buildLugar(t.estadio, t.ciudad);
-        var dispStr   = buildDisp(t.disponibles);
+        var n = t.disponibles;
+        var dispStr = n >= 9999 ? 'Ilimitado' : (n <= 0 ? '<span class="sold-out">Agotado</span>' : n + ' disponibles');
 
         var tagHtml = '';
         if (t.tipo_evento) {
@@ -310,7 +259,7 @@ function renderDetail(t) {
             (lugarStr ? '<p class="detail-info">📍 ' + lugarStr + '</p>' : '') +
             (t.tipo_evento ? '<p class="detail-info">🏆 ' + t.tipo_evento + '</p>' : '') +
             '<p class="detail-desc">' + descStr + '</p>' +
-            '<p class="detail-disp">' + buildDispDetail(t.disponibles) + '</p>' +
+            '<p class="detail-disp">' + (t.disponibles >= 9999 ? 'Disponibilidad ilimitada' : (t.disponibles <= 0 ? 'Entradas agotadas' : t.disponibles + ' entradas disponibles')) + '</p>' +
             (showMap ? '<div class="detail-map-wrap"><p class="detail-map-label">🗺 Ubicación del estadio</p><div id="detail-map" class="detail-map"></div></div>' : '') +
             '<div class="detail-buy">' +
                 '<span class="detail-price">' + parseFloat(t.precio).toFixed(2) + ' €</span>' +
@@ -374,7 +323,7 @@ function renderDetailPartido(d) {
                     '<span style="color:' + d.color_local + '">■ ' + d.abr_local + ' Local</span>' +
                     '<span style="color:' + d.color_visitante + '">■ ' + d.abr_visitante + ' Visitante</span>' +
                 '</div>' +
-                '<div class="pd-arena-disp">🎟 ' + buildDispDetail(d.disponibles) + '</div>' +
+                '<div class="pd-arena-disp">🎟 ' + (d.disponibles >= 9999 ? 'Disponibilidad ilimitada' : (d.disponibles <= 0 ? 'Entradas agotadas' : d.disponibles + ' entradas disponibles')) + '</div>' +
             '</div>' +
         '</div>';
 
@@ -404,7 +353,7 @@ function showDetail(html, ciudad, estadio) {
     $('#shop-tickets-grid').hide();
     $('.shop-main-map-wrap').hide();
     $(document).off('click.shopback').on('click.shopback', '#btn-back-shop', function () {
-        destroyDetailMap();
+        if (detailMap) { detailMap.remove(); detailMap = null; }
         $detail.hide().empty();
         $('#shop-tickets-grid').show();
         $('.shop-main-map-wrap').show();
@@ -664,18 +613,6 @@ function buildLugar(estadio, ciudad) {
     return ciudad || estadio || '';
 }
 
-function buildDisp(n) {
-    if (n >= 9999) return 'Ilimitado';
-    if (n <= 0)    return '<span class="sold-out">Agotado</span>';
-    return n + ' disponibles';
-}
-
-function buildDispDetail(n) {
-    if (n >= 9999) return 'Disponibilidad ilimitada';
-    if (n <= 0)    return 'Entradas agotadas';
-    return n + ' entradas disponibles';
-}
-
 function initMainMap() {
     if (mainMap) return;
     mainMap = L.map('shop-main-map', { zoomControl: true }).setView([40.4168, -3.7038], 5);
@@ -715,7 +652,6 @@ function updateMainMapMarkers(data) {
         }
     });
 
-    if (mainMapMarkers.length > 0) fitMainMap();
 
     geocodeQueue.forEach(function (entry, i) {
         setTimeout(function () {
@@ -731,7 +667,7 @@ function updateMainMapMarkers(data) {
                     var lng = parseFloat(results[0].lon);
                     cityGeoCache[entry.city] = { lat: lat, lng: lng };
                     placeMainMarker(entry.city, lat, lng, entry.items);
-                    fitMainMap();
+
                 }
             })
             .catch(function () {});
@@ -739,12 +675,6 @@ function updateMainMapMarkers(data) {
     });
 }
 
-function fitMainMap() {
-    if (!mainMap || mainMapMarkers.length === 0) return;
-    try {
-        mainMap.fitBounds(L.featureGroup(mainMapMarkers).getBounds(), { padding: [40, 40], maxZoom: 12 });
-    } catch (e) {}
-}
 
 function placeMainMarker(city, lat, lng, items) {
     var count = items.length;
@@ -807,12 +737,6 @@ function placeMainMarker(city, lat, lng, items) {
     mainMapMarkers.push(marker);
 }
 
-function destroyDetailMap() {
-    if (detailMap) {
-        detailMap.remove();
-        detailMap = null;
-    }
-}
 
 function leafletDetail(ciudad, estadio) {
     var query = (estadio ? estadio + ', ' : '') + (ciudad || '');
@@ -832,14 +756,11 @@ function leafletDetail(ciudad, estadio) {
             lat = 40.4168;
             lng = -3.7038;
         }
-
         detailMap = L.map('detail-map').setView([lat, lng], 14);
-
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         }).addTo(detailMap);
-
         var orangeIcon = L.divIcon({
             html: '<div style="width:22px;height:22px;border-radius:50% 50% 50% 0;background:#FF5C00;border:2px solid #fff;transform:rotate(-45deg);box-shadow:0 0 10px rgba(255,92,0,.7)"></div>',
             className: '',
@@ -847,7 +768,6 @@ function leafletDetail(ciudad, estadio) {
             iconAnchor:  [11, 22],
             popupAnchor: [0, -24]
         });
-
         L.marker([lat, lng], { icon: orangeIcon })
             .bindPopup(
                 '<strong style="color:#FF5C00">' + (estadio || ciudad) + '</strong>' +
@@ -860,14 +780,13 @@ function leafletDetail(ciudad, estadio) {
         console.warn('[Leaflet] Geocoding error:', err);
     });
 }
-
 $(document).ready(function () {
     initMainMap();
     loadItems();
     print_filters();
     filter_button();
     clicks();
-    
+
     $(document).on('click', '.btn-detail', function () {
         loadDetail($(this).data('id'));
     });
