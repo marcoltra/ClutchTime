@@ -1,793 +1,642 @@
+'use strict';
 
-var detailMap    = null;
-var mainMap      = null;
-var mainMapMarkers = [];
-var cityGeoCache = {};
-
-var currentFilters = {
-    tipo:        'Todos',
-    ciudades:    [],
-    categorias:  [],
-    equipos:     [],
-    estados:     [],
-    precio_min:  0,
-    precio_max:  350,
-    fecha_desde: '',
-    fecha_hasta: '',
-    solo_disp:   false,
-    solo_dest:   false
+var mainMap      = null; // mapa principal Leaflet
+var detailMap    = null; // mapa de detalle
+var activeFilter = {     // estado de filtros
+  tipo:        'todos',
+  search:      '',
+  tiposEvento: [],
+  equipos:     [],
+  ciudades:    [],
+  temporada:   '',
+  estados:     [],
+  precioMax:   250
 };
 
-var EVENT_STYLES = {
-    'Finals':         { icon: '🏆', color: '#FFB800' },
-    'Playoffs':       { icon: '🔥', color: '#FF5C00' },
-    'All-Star Game':  { icon: '⭐', color: '#8B5CF6' },
-    'Draft':          { icon: '📋', color: '#3B82F6' },
-    'Summer League':  { icon: '☀️', color: '#10B981' },
-    'Regular Season': { icon: '🏀', color: '#6B7280' },
-    'Otro':           { icon: '📌', color: '#9CA3AF' }
+/* ── Gestión de filtros en localStorage ────────────────────── */
+function filter_button(action) {
+  if (action === 'load') {
+    if (localStorage.getItem('sf_tipo'))        activeFilter.tipo       = localStorage.getItem('sf_tipo');
+    if (localStorage.getItem('sf_search'))      activeFilter.search     = localStorage.getItem('sf_search');
+    if (localStorage.getItem('sf_tiposEvento')) try { activeFilter.tiposEvento = JSON.parse(localStorage.getItem('sf_tiposEvento')); } catch(e) {}
+    if (localStorage.getItem('sf_equipos'))     try { activeFilter.equipos     = JSON.parse(localStorage.getItem('sf_equipos'));     } catch(e) {}
+    if (localStorage.getItem('sf_ciudades'))    try { activeFilter.ciudades    = JSON.parse(localStorage.getItem('sf_ciudades'));    } catch(e) {}
+    if (localStorage.getItem('sf_temporada'))   activeFilter.temporada  = localStorage.getItem('sf_temporada');
+    if (localStorage.getItem('sf_estados'))     try { activeFilter.estados     = JSON.parse(localStorage.getItem('sf_estados'));     } catch(e) {}
+    if (localStorage.getItem('sf_precioMax'))   activeFilter.precioMax  = parseInt(localStorage.getItem('sf_precioMax'), 10);
+  }
+  if (action === 'save') {
+    localStorage.setItem('sf_tipo',        activeFilter.tipo);
+    localStorage.setItem('sf_search',      activeFilter.search);
+    localStorage.setItem('sf_tiposEvento', JSON.stringify(activeFilter.tiposEvento));
+    localStorage.setItem('sf_equipos',     JSON.stringify(activeFilter.equipos));
+    localStorage.setItem('sf_ciudades',    JSON.stringify(activeFilter.ciudades));
+    localStorage.setItem('sf_temporada',   activeFilter.temporada);
+    localStorage.setItem('sf_estados',     JSON.stringify(activeFilter.estados));
+    localStorage.setItem('sf_precioMax',   activeFilter.precioMax);
+  }
+  if (action === 'clear') {
+    ['sf_tipo','sf_search','sf_tiposEvento','sf_equipos','sf_ciudades','sf_temporada','sf_estados','sf_precioMax']
+      .forEach(function(k) { localStorage.removeItem(k); });
+  }
+}
+
+const EVT_ICONS = {
+  'All-Star Game':'⭐','Draft':'📋','Finals':'🏆',
+  'Playoffs':'🔥','Summer League':'☀️','Regular Season':'🏀','Otro':'📅'
 };
 
-function loadItems() {
-    ajaxPromise(
-        'module/1_shop/ctrl/ctrl_shop.php?op=all_items',
-        'POST',
-        'json',
-        {
-            offset:      0,
-            limit:       50,
-            filtro:      currentFilters.tipo,
-            ciudades:    currentFilters.ciudades,
-            categorias:  currentFilters.categorias,
-            equipos:     currentFilters.equipos,
-            estados:     currentFilters.estados,
-            precio_min:  currentFilters.precio_min,
-            precio_max:  currentFilters.precio_max,
-            fecha_desde: currentFilters.fecha_desde,
-            fecha_hasta: currentFilters.fecha_hasta,
-            solo_disp:   currentFilters.solo_disp  ? 1 : 0,
-            solo_dest:   currentFilters.solo_dest  ? 1 : 0
-        }
-    )
-    .then(renderItems)
-    .catch(function () {
-        $('#shop-tickets-grid').html('<p class="shop-msg">Error al cargar las entradas. Inténtalo de nuevo.</p>');
-    });
+function fmtDate(d) {
+  if (!d) return '–';
+  return new Date(d).toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' });
 }
 
-function buildLogoBox(logo, abr, color, size) {
-    var sz = size || 64;
-    return '<div class="tc-vs-logo-box" style="width:' + sz + 'px;height:' + sz + 'px;border-color:' + color + ';background:' + color + '18">' +
-        '<img src="' + (logo || '') + '" alt="' + abr + '" ' +
-             'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-        '<span class="tc-logo-fb" style="color:' + color + ';font-family:\'Barlow Condensed\',sans-serif;font-weight:900;font-size:' + Math.round(sz * 0.27) + 'px;display:none">' + abr + '</span>' +
-    '</div>';
+/* ── Lee parámetros de la URL (venimos del home) ───────────── */
+function readURLParams() {
+  var params = new URLSearchParams(window.location.search);
+  var tipo   = params.get('filter_tipo');
+  var id     = params.get('filter_id');
+  var equipo = params.get('filter_equipo');
+
+  if (tipo === 'evento' || tipo === 'partido') {
+    activeFilter.tipo = tipo;
+    setTipoTab(tipo);
+  }
+  if (equipo) {
+    /* El equipo se pre-marcará cuando se construya la lista de checkboxes */
+    activeFilter._pendingEquipo = equipo;
+  }
+  if (id) {
+    activeFilter._pendingId   = parseInt(id, 10);
+    activeFilter._pendingTipo = tipo;
+  }
 }
 
-function buildSlideEntrada(item) {
-    var slides = [];
-    var fb = 'font-family:\'Barlow Condensed\',sans-serif;font-weight:900;';
+/* ── Petición AJAX con filtros activos ─────────────────────── */
+var _searchTimer = null;
 
-    if (item.id_item && item.id_item.indexOf('p-') === 0) {
-        var cl   = item.color_local     || '#FF5C00';
-        var cv   = item.color_visitante || '#3B82F6';
-        var abrl = item.abr_local    || (item.equipo_local    || '').substring(0, 3).toUpperCase();
-        var abrv = item.abr_visitante || (item.equipo_visitante || '').substring(0, 3).toUpperCase();
+function ajaxForSearch() {
+  var f   = activeFilter;
+  var url = 'module/1_shop/ctrl/ctrl_shop.php?op=shopAll' +
+    '&tipo='        + encodeURIComponent(f.tipo) +
+    '&search='      + encodeURIComponent(f.search) +
+    '&tiposEvento=' + encodeURIComponent(JSON.stringify(f.tiposEvento)) +
+    '&equipos='     + encodeURIComponent(JSON.stringify(f.equipos)) +
+    '&ciudades='    + encodeURIComponent(JSON.stringify(f.ciudades)) +
+    '&temporada='   + encodeURIComponent(f.temporada) +
+    '&estados='     + encodeURIComponent(JSON.stringify(f.estados)) +
+    '&precioMax='   + f.precioMax;
 
-        slides.push('<div class="tc-slide"><div class="tc-vs-cover" style="background:linear-gradient(135deg,' + cl + '44 0%,#0d0d0d 42%,#0d0d0d 58%,' + cv + '44 100%)">' +
-            '<div class="tc-vs-team-block">' + buildLogoBox(item.logo_local, abrl, cl, 64) + '<span class="tc-vs-team-name" style="color:' + cl + '">' + abrl + '</span></div>' +
-            '<span class="tc-vs-badge">VS</span>' +
-            '<div class="tc-vs-team-block">' + buildLogoBox(item.logo_visitante, abrv, cv, 64) + '<span class="tc-vs-team-name" style="color:' + cv + '">' + abrv + '</span></div>' +
-            '</div></div>');
-
-        [[item.equipo_local, abrl, item.logo_local, cl, 'Local'], [item.equipo_visitante, abrv, item.logo_visitante, cv, 'Visitante']].forEach(function (t) {
-            slides.push('<div class="tc-slide"><div class="tc-team-cover" style="background:linear-gradient(160deg,' + t[3] + '22 0%,#141414 100%)">' +
-                '<div class="tc-team-big-badge" style="border-color:' + t[3] + ';background:' + t[3] + '18">' +
-                '<img src="' + (t[2] || '') + '" alt="' + t[1] + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-                '<span class="tc-logo-fb" style="color:' + t[3] + ';' + fb + 'font-size:1.3rem;display:none">' + t[1] + '</span></div>' +
-                '<span class="tc-team-full-name">' + t[0] + '</span><span class="tc-team-role-tag">' + t[4] + '</span></div></div>');
-        });
-
-        var ps = [];
-        [[item.fotos_local, cl], [item.fotos_visitante, cv]].forEach(function (team) {
-            if (!team[0]) return;
-            team[0].split('|').filter(Boolean).forEach(function (url, i) {
-                ps.push('<div class="tc-slide"><div class="tc-player-cover" style="background:linear-gradient(135deg,' + team[1] + '1a 0%,#141414 100%)">' +
-                    '<div class="tc-player-avatar-lg" style="border-color:' + team[1] + ';background:' + team[1] + '15">' +
-                    '<img src="' + url + '" alt="Jugador ' + (i+1) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-                    '<span class="tc-logo-fb" style="color:' + team[1] + ';' + fb + 'font-size:1.4rem;display:none">J' + (i+1) + '</span></div>' +
-                    '<div class="tc-player-info"><span class="tc-player-num-lg" style="color:' + team[1] + '">#' + (i+1) + '</span>' +
-                    '<span class="tc-player-fullname">Jugador #' + (i+1) + '</span></div></div></div>');
-            });
-        });
-        ps.slice(0, 6).forEach(function (s) { slides.push(s); });
-
-    } else {
-        var style = EVENT_STYLES[item.tipo_evento] || EVENT_STYLES['Otro'];
-        if (item.imagen_url) {
-            slides.push('<div class="tc-slide"><div class="tc-img-slide-wrap">' +
-                '<img src="' + item.imagen_url + '" class="tc-img-slide" alt="' + (item.tipo_evento || item.titulo || '') + '" ' +
-                'onerror="this.closest(\'.tc-img-slide-wrap\').style.display=\'none\'">' +
-                '<div class="tc-img-slide-overlay"><span class="tc-img-slide-label">' + (item.tipo_evento || item.titulo || '') + '</span></div>' +
-                '</div></div>');
-        }
-        slides.push('<div class="tc-slide"><div class="tc-event-cover" style="background:linear-gradient(160deg,' + style.color + '25 0%,#141414 100%)">' +
-            '<span class="tc-event-icon">' + style.icon + '</span>' +
-            '<span class="tc-event-type-name" style="color:' + style.color + '">' + (item.tipo_evento || 'Otro') + '</span>' +
-            '<span class="tc-event-sub">' + (item.titulo || '') + '</span>' +
-            '</div></div>');
-    }
-
-    return slides;
-}
-
-function buildCarousel(item) {
-    var cid    = 'car-' + item.id_item.replace(/-/g, '');
-    var slides = buildSlideEntrada(item);
-
-    if (slides.length === 0) return '';
-
-    var navHtml = '';
-    if (slides.length > 1) {
-        var dotsHtml = slides.map(function (_, d) {
-            return '<span class="tc-dot' + (d ? '' : ' tc-dot-active') + '" data-idx="' + d + '"></span>';
-        }).join('');
-        navHtml =
-            '<button class="tc-nav-btn tc-btn-prev" data-car="' + cid + '">&#8249;</button>' +
-            '<button class="tc-nav-btn tc-btn-next" data-car="' + cid + '">&#8250;</button>' +
-            '<div class="tc-dots">' + dotsHtml + '</div>';
-    }
-
-    return '<div class="tc-carousel" id="' + cid + '" data-slide="0" data-count="' + slides.length + '">' +
-        '<div class="tc-track">' + slides.join('') + '</div>' +
-        navHtml +
-    '</div>';
-}
-
-function goToSlide($car, idx) {
-    var count = parseInt($car.data('count')) || 1;
-    idx = ((idx % count) + count) % count;
-    $car.data('slide', idx);
-    $car.find('.tc-track').css('transform', 'translateX(-' + (idx * 100) + '%)');
-    $car.find('.tc-dot').removeClass('tc-dot-active');
-    $car.find('.tc-dot[data-idx="' + idx + '"]').addClass('tc-dot-active');
-}
-
-function renderItems(data) {
-    var $grid = $('#shop-tickets-grid');
-    $grid.empty();
-    if (detailMap) { detailMap.remove(); detailMap = null; }
-    $('#shop-ticket-detail').hide().empty();
-    $('.shop-main-map-wrap').show();
-    $grid.show();
-
-    if (data === 'error' || data === 'empty' || !data || data.length === 0) {
-        $grid.html('<p class="shop-msg">No hay entradas disponibles para este filtro.</p>');
-        updateMainMapMarkers([]);
-        return;
-    }
-
-    $.each(data, function (_i, t) {
-        var tipoBadge = t.tipo_entrada === 'Streaming' ? 'badge-stream' : 'badge-pres';
-        var tipoIcon  = t.tipo_entrada === 'Streaming' ? '📺' : '🏟️';
-        var fechaStr  = t.fecha ? formatFecha(t.fecha) : '';
-        var horaStr   = t.hora  ? ' · ' + t.hora.substring(0, 5) + 'h' : '';
-        var lugarStr  = buildLugar(t.estadio, t.ciudad);
-        var n = t.disponibles;
-        var dispStr = n >= 9999 ? 'Ilimitado' : (n <= 0 ? '<span class="sold-out">Agotado</span>' : n + ' disponibles');
-
-        var tagHtml = '';
-        if (t.tipo_evento) {
-            tagHtml = '<span class="tc-tag">' + t.tipo_evento + '</span>';
-        } else if (t.estado) {
-            var cls = t.estado === 'Finalizado' ? 'tc-tag-fin' : 'tc-tag-prog';
-            tagHtml = '<span class="tc-tag ' + cls + '">' + t.estado + '</span>';
-        }
-
-        var carouselHtml = buildCarousel(t);
-
-        var card =
-            '<div class="ticket-card' + (t.destacado ? ' destacado' : '') + '">' +
-                carouselHtml +
-                '<div class="tc-top">' +
-                    '<span class="tc-tipo ' + tipoBadge + '">' + tipoIcon + ' ' + t.tipo_entrada + '</span>' +
-                    (t.destacado ? '<span class="tc-dest">★ Destacado</span>' : '') +
-                    tagHtml +
-                '</div>' +
-                '<div class="tc-title">' + t.titulo + '</div>' +
-                '<div class="tc-meta">' +
-                    (fechaStr ? '<span>📅 ' + fechaStr + horaStr + '</span>' : '') +
-                    (lugarStr ? '<span>📍 ' + lugarStr + '</span>' : '') +
-                '</div>' +
-                '<div class="tc-footer">' +
-                    '<span class="tc-price">' + parseFloat(t.precio).toFixed(2) + ' €</span>' +
-                    '<span class="tc-disp">' + dispStr + '</span>' +
-                    '<button class="tc-btn btn-detail" data-id="' + t.id_item + '">Ver entrada</button>' +
-                '</div>' +
-            '</div>';
-
-        $grid.append(card);
-    });
-
-    updateMainMapMarkers(data);
-}
-
-function loadDetail(id) {
-    if (id.indexOf('p-') === 0) {
-        var partidoId = id.substring(2);
-        ajaxPromise(
-            'module/1_shop/ctrl/ctrl_shop.php?op=partido_detalle&id=' + encodeURIComponent(partidoId),
-            'GET', 'json'
-        )
-        .then(function (data) {
-            if (data === 'error' || !data) return;
-            renderDetailPartido(data);
-        })
-        .catch(function () {});
-    } else {
-        ajaxPromise(
-            'module/1_shop/ctrl/ctrl_shop.php?op=details_item&id=' + encodeURIComponent(id),
-            'GET', 'json'
-        )
-        .then(function (data) {
-            if (data === 'error' || !data) return;
-            renderDetail(data);
-        })
-        .catch(function () {});
-    }
-}
-
-function renderDetail(t) {
-    var tipoBadge = t.tipo_entrada === 'Streaming' ? 'badge-stream' : 'badge-pres';
-    var tipoIcon  = t.tipo_entrada === 'Streaming' ? '📺' : '🏟️';
-    var fechaStr  = t.fecha ? formatFecha(t.fecha) : '';
-    var horaStr   = t.hora  ? ' a las ' + t.hora.substring(0, 5) + 'h' : '';
-    var lugarStr  = buildLugar(t.estadio, t.ciudad);
-    var descStr   = t.descripcion ||
-        (t.tipo_entrada === 'Streaming'
-            ? 'Disfruta de la retransmisión en directo o como replay desde cualquier dispositivo.'
-            : 'Vive la experiencia en el estadio junto a miles de aficionados.');
-
-    var showMap = t.tipo_entrada === 'Presencial' && (t.ciudad || t.estadio);
-
-    var html =
-        '<button class="tc-btn-back" id="btn-back-shop">← Volver al catálogo</button>' +
-        '<div class="detail-card">' +
-            '<span class="tc-tipo ' + tipoBadge + ' detail-tipo-badge">' + tipoIcon + ' ' + t.tipo_entrada + '</span>' +
-            '<h2 class="detail-title">' + t.titulo + '</h2>' +
-            (fechaStr ? '<p class="detail-info">📅 ' + fechaStr + horaStr + '</p>' : '') +
-            (lugarStr ? '<p class="detail-info">📍 ' + lugarStr + '</p>' : '') +
-            (t.tipo_evento ? '<p class="detail-info">🏆 ' + t.tipo_evento + '</p>' : '') +
-            '<p class="detail-desc">' + descStr + '</p>' +
-            '<p class="detail-disp">' + (t.disponibles >= 9999 ? 'Disponibilidad ilimitada' : (t.disponibles <= 0 ? 'Entradas agotadas' : t.disponibles + ' entradas disponibles')) + '</p>' +
-            (showMap ? '<div class="detail-map-wrap"><p class="detail-map-label">🗺 Ubicación del estadio</p><div id="detail-map" class="detail-map"></div></div>' : '') +
-            '<div class="detail-buy">' +
-                '<span class="detail-price">' + parseFloat(t.precio).toFixed(2) + ' €</span>' +
-                '<button class="tc-btn-comprar">🛒 Añadir al carrito</button>' +
-            '</div>' +
-        '</div>';
-
-    showDetail(html, showMap ? t.ciudad : null, showMap ? t.estadio : null);
-}
-
-function renderDetailPartido(d) {
-    var fechaStr     = d.fecha ? formatFecha(d.fecha) : '';
-    var horaStr      = d.hora  ? ' · ' + d.hora.substring(0, 5) + 'h' : '';
-    var capacidadStr = d.capacidad_estadio ? parseInt(d.capacidad_estadio).toLocaleString('es-ES') : 'N/D';
-    var hasScore     = d.puntos_local !== null && d.puntos_local !== undefined;
-
-    var scoreHtml = hasScore
-        ? '<div class="pd-score">' + d.puntos_local + '<span class="pd-score-sep">–</span>' + d.puntos_visitante + '</div>'
-        : '<div class="pd-vs">VS</div>';
-
-    var estadoClass = { 'Finalizado': 'pd-estado-fin', 'En Juego': 'pd-estado-live', 'Programado': 'pd-estado-prog', 'Suspendido': 'pd-estado-sus' };
-    var estadoBadge = d.estado
-        ? '<div class="pd-estado ' + (estadoClass[d.estado] || '') + '">' + d.estado + '</div>'
-        : '';
-
-    var hero =
-        '<div class="pd-hero" style="background:linear-gradient(135deg,' + d.color_local + '33 0%,#0d0d0d 42%,#0d0d0d 58%,' + d.color_visitante + '33 100%)">' +
-            buildHeroTeam(d.nombre_local,    d.abr_local,    d.logo_local,    d.color_local,    d.conf_local) +
-            '<div class="pd-hero-center">' + scoreHtml + estadoBadge + '</div>' +
-            buildHeroTeam(d.nombre_visitante, d.abr_visitante, d.logo_visitante, d.color_visitante, d.conf_visitante) +
-        '</div>';
-
-    var infoBar =
-        '<div class="pd-info-bar">' +
-            (fechaStr    ? '<span>📅 ' + fechaStr + horaStr + '</span>' : '') +
-            (d.estadio   ? '<span>🏟️ ' + d.estadio + ', ' + d.ciudad + '</span>' : '') +
-            (d.temporada ? '<span>🗓 Temporada ' + d.temporada + '</span>' : '') +
-        '</div>';
-
-    var mapSection =
-        '<div class="pd-map-section">' +
-            '<div class="pd-map-label">🗺 Ubicación del estadio</div>' +
-            '<div id="detail-map" class="detail-map"></div>' +
-        '</div>';
-
-    var stadiumSection =
-        '<div class="pd-stadium-section">' +
-            '<div class="pd-stadium-img-wrap">' +
-                '<img src="' + (d.imagen_estadio || '') + '" alt="' + d.estadio + '" class="pd-stadium-img" ' +
-                    'onerror="this.parentElement.classList.add(\'pd-no-img\')">' +
-                '<div class="pd-stadium-placeholder">🏟️<br><span>' + d.estadio + '</span></div>' +
-                '<div class="pd-stadium-overlay">' +
-                    '<div class="pd-stadium-name">' + d.estadio + '</div>' +
-                    '<div class="pd-stadium-cap">Capacidad: ' + capacidadStr + ' asientos</div>' +
-                '</div>' +
-            '</div>' +
-            '<div class="pd-arena-wrap">' +
-                '<div class="pd-arena-title">Mapa del estadio</div>' +
-                buildArenaSVG(d.color_local, d.color_visitante, d.abr_local, d.abr_visitante) +
-                '<div class="pd-arena-legend">' +
-                    '<span style="color:' + d.color_local + '">■ ' + d.abr_local + ' Local</span>' +
-                    '<span style="color:' + d.color_visitante + '">■ ' + d.abr_visitante + ' Visitante</span>' +
-                '</div>' +
-                '<div class="pd-arena-disp">🎟 ' + (d.disponibles >= 9999 ? 'Disponibilidad ilimitada' : (d.disponibles <= 0 ? 'Entradas agotadas' : d.disponibles + ' entradas disponibles')) + '</div>' +
-            '</div>' +
-        '</div>';
-
-    var playersSection =
-        '<div class="pd-players-section">' +
-            buildTeamPlayers(d.nombre_local,    d.color_local,    d.jugadores_local) +
-            buildTeamPlayers(d.nombre_visitante, d.color_visitante, d.jugadores_visitante) +
-        '</div>';
-
-    var buySection =
-        '<div class="pd-buy">' +
-            '<span class="tc-tipo badge-stream pd-buy-badge">📺 Streaming</span>' +
-            '<span class="pd-price">' + parseFloat(d.precio).toFixed(2) + ' €</span>' +
-            '<button class="tc-btn-comprar">🛒 Añadir al carrito</button>' +
-        '</div>';
-
-    var html =
-        '<button class="tc-btn-back" id="btn-back-shop">← Volver al catálogo</button>' +
-        hero + infoBar + mapSection + stadiumSection + playersSection + buySection;
-
-    showDetail(html, d.ciudad, d.estadio);
-}
-
-function showDetail(html, ciudad, estadio) {
-    var $detail = $('#shop-ticket-detail');
-    $detail.html(html).show();
-    $('#shop-tickets-grid').hide();
-    $('.shop-main-map-wrap').hide();
-    $(document).off('click.shopback').on('click.shopback', '#btn-back-shop', function () {
-        if (detailMap) { detailMap.remove(); detailMap = null; }
-        $detail.hide().empty();
-        $('#shop-tickets-grid').show();
-        $('.shop-main-map-wrap').show();
-        if (mainMap) setTimeout(function () { mainMap.invalidateSize(); }, 200);
-    });
-    if (ciudad || estadio) leafletDetail(ciudad, estadio);
-}
-
-function buildHeroTeam(nombre, abr, logo, color, conf) {
-    return '<div class="pd-hero-team">' +
-        '<div class="pd-logo-wrap" style="border-color:' + color + ';box-shadow:0 0 22px ' + color + '55">' +
-            '<img src="' + (logo || '') + '" alt="' + abr + '" class="pd-logo-img" ' +
-                'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-            '<span class="pd-logo-fb" style="background:' + color + '">' + abr + '</span>' +
-        '</div>' +
-        '<div class="pd-team-name">' + nombre + '</div>' +
-        '<div class="pd-team-conf" style="color:' + color + '">' + conf + '</div>' +
-    '</div>';
-}
-
-function buildArenaSVG(colorLocal, colorVis, abrLocal, abrVis) {
-    var cl = colorLocal, cv = colorVis;
-    return '<svg viewBox="0 0 360 240" xmlns="http://www.w3.org/2000/svg" class="pd-arena-svg">' +
-        '<defs><clipPath id="pd-arena-clip"><ellipse cx="180" cy="120" rx="175" ry="112"/></clipPath></defs>' +
-        '<ellipse cx="180" cy="120" rx="175" ry="112" fill="#141414" stroke="#2d2d2d" stroke-width="2"/>' +
-        '<rect x="5" y="5" width="58" height="230" fill="' + cl + '" opacity="0.7" clip-path="url(#pd-arena-clip)"/>' +
-        '<rect x="63" y="5" width="234" height="44" fill="' + cl + '" opacity="0.4" clip-path="url(#pd-arena-clip)"/>' +
-        '<rect x="297" y="5" width="58" height="230" fill="' + cv + '" opacity="0.7" clip-path="url(#pd-arena-clip)"/>' +
-        '<rect x="63" y="191" width="234" height="44" fill="' + cv + '" opacity="0.4" clip-path="url(#pd-arena-clip)"/>' +
-        '<rect x="62" y="48" width="236" height="144" rx="5" fill="#C8A96E"/>' +
-        '<rect x="62" y="48" width="236" height="144" rx="5" fill="none" stroke="#8B6914" stroke-width="1.5"/>' +
-        '<line x1="180" y1="48" x2="180" y2="192" stroke="#8B6914" stroke-width="1.5"/>' +
-        '<circle cx="180" cy="120" r="22" fill="none" stroke="#8B6914" stroke-width="1.5"/>' +
-        '<circle cx="180" cy="120" r="3" fill="#8B6914"/>' +
-        '<path d="M 62 65 A 55 55 0 0 1 62 175" fill="none" stroke="#8B6914" stroke-width="1.5"/>' +
-        '<path d="M 298 65 A 55 55 0 0 0 298 175" fill="none" stroke="#8B6914" stroke-width="1.5"/>' +
-        '<rect x="62" y="88" width="48" height="64" fill="none" stroke="#8B6914" stroke-width="1"/>' +
-        '<rect x="250" y="88" width="48" height="64" fill="none" stroke="#8B6914" stroke-width="1"/>' +
-        '<circle cx="110" cy="120" r="22" fill="none" stroke="#8B6914" stroke-width="1" stroke-dasharray="4,4"/>' +
-        '<circle cx="250" cy="120" r="22" fill="none" stroke="#8B6914" stroke-width="1" stroke-dasharray="4,4"/>' +
-        '<circle cx="88" cy="120" r="4" fill="none" stroke="#8B6914" stroke-width="1.5"/>' +
-        '<circle cx="272" cy="120" r="4" fill="none" stroke="#8B6914" stroke-width="1.5"/>' +
-        '<path d="M 88 108 A 12 12 0 0 1 88 132" fill="none" stroke="#8B6914" stroke-width="1"/>' +
-        '<path d="M 272 108 A 12 12 0 0 0 272 132" fill="none" stroke="#8B6914" stroke-width="1"/>' +
-        '<text x="31" y="125" text-anchor="middle" fill="white" font-size="10" font-weight="bold" font-family="Barlow Condensed,sans-serif">' + abrLocal + '</text>' +
-        '<text x="329" y="125" text-anchor="middle" fill="white" font-size="10" font-weight="bold" font-family="Barlow Condensed,sans-serif">' + abrVis + '</text>' +
-    '</svg>';
-}
-
-function buildTeamPlayers(nombre, color, players) {
-    var cards = (!players || !players.length)
-        ? '<p class="pd-no-players">Sin jugadores registrados</p>'
-        : players.map(function (j) {
-            var initials = (j.nombre ? j.nombre.charAt(0) : '') + (j.apellido ? j.apellido.charAt(0) : '');
-            return '<div class="pd-player">' +
-                '<div class="pd-player-avatar" style="border-color:' + color + '">' +
-                    '<img src="' + (j.imagen_url || '') + '" alt="" class="pd-player-img" ' +
-                        'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-                    '<span class="pd-player-initials" style="background:' + color + '22;color:' + color + '">' + initials + '</span>' +
-                '</div>' +
-                '<div class="pd-player-data">' +
-                    '<span class="pd-player-num" style="color:' + color + '">#' + j.numero_camiseta + '</span>' +
-                    '<span class="pd-player-name">' + j.nombre + ' ' + j.apellido + '</span>' +
-                    '<span class="pd-player-pos">' + j.posicion + '</span>' +
-                '</div>' +
-            '</div>';
-        }).join('');
-    return '<div class="pd-team-col">' +
-        '<div class="pd-team-header" style="border-left-color:' + color + '">' + nombre + '</div>' +
-        '<div class="pd-players-list">' + cards + '</div>' +
-    '</div>';
-}
-
-function buildCheckboxGroup(id, items) {
-    var html = '<div class="sf-check-list" id="' + id + '">';
-    $.each(items, function (_, val) {
-        html +=
-            '<label class="sf-check-label">' +
-                '<input type="checkbox" class="sf-check" value="' + val + '">' +
-                '<span class="sf-check-box"></span>' +
-                val +
-            '</label>';
-    });
-    return html + '</div>';
-}
-
-function print_filters() {
-    ajaxPromise('module/1_shop/ctrl/ctrl_shop.php?op=filter_options', 'GET', 'json')
-    .then(function (opts) {
-        var precioMax = opts.precio_max || 350;
-        currentFilters.precio_max = precioMax;
-
-        var html =
-            '<div class="sf-row">' +
-
-                /* Ciudad */
-                '<div class="sf-group">' +
-                    '<span class="sf-group-label">📍 Ciudad</span>' +
-                    buildCheckboxGroup('sf-ciudades', opts.ciudades || []) +
-                '</div>' +
-
-                /* Categoría / tipo evento */
-                '<div class="sf-group">' +
-                    '<span class="sf-group-label">🏆 Categoría</span>' +
-                    buildCheckboxGroup('sf-categorias', opts.tipos || []) +
-                '</div>' +
-
-                /* Equipo */
-                '<div class="sf-group">' +
-                    '<span class="sf-group-label">🏀 Equipo</span>' +
-                    buildCheckboxGroup('sf-equipos', opts.equipos || []) +
-                '</div>' +
-
-                /* Estado partido */
-                '<div class="sf-group">' +
-                    '<span class="sf-group-label">📋 Estado</span>' +
-                    buildCheckboxGroup('sf-estados', ['Programado', 'En Juego', 'Finalizado', 'Suspendido']) +
-                '</div>' +
-
-                /* Fecha + toggles */
-                '<div class="sf-group">' +
-                    '<span class="sf-group-label">📅 Fecha</span>' +
-                    '<div class="sf-date-row">' +
-                        '<input type="date" id="sf-fecha-desde" class="sf-date-input" title="Desde">' +
-                        '<span style="color:#555;flex-shrink:0">–</span>' +
-                        '<input type="date" id="sf-fecha-hasta" class="sf-date-input" title="Hasta">' +
-                    '</div>' +
-                    '<div class="sf-toggle-group">' +
-                        '<label class="sf-toggle-label">' +
-                            '<input type="checkbox" id="sf-solo-disp">' +
-                            '<span class="sf-toggle-switch"></span>' +
-                            'Solo disponibles' +
-                        '</label>' +
-                        '<label class="sf-toggle-label">' +
-                            '<input type="checkbox" id="sf-solo-dest">' +
-                            '<span class="sf-toggle-switch"></span>' +
-                            'Solo destacados ★' +
-                        '</label>' +
-                    '</div>' +
-                '</div>' +
-
-                /* Precio */
-                '<div class="sf-group sf-group-price">' +
-                    '<span class="sf-group-label">💰 Precio</span>' +
-                    '<div class="sf-price-vals">' +
-                        '<span id="sf-pmin-val">0 €</span>' +
-                        '<span id="sf-pmax-val">' + precioMax + ' €</span>' +
-                    '</div>' +
-                    '<div class="sf-price-slider">' +
-                        '<div class="sf-track"></div>' +
-                        '<div class="sf-fill" id="sf-fill"></div>' +
-                        '<input type="range" class="sf-range" id="sf-pmin" min="0" max="' + precioMax + '" value="0" step="5">' +
-                        '<input type="range" class="sf-range" id="sf-pmax" min="0" max="' + precioMax + '" value="' + precioMax + '" step="5">' +
-                    '</div>' +
-                    '<div class="sf-btns">' +
-                        '<button class="sf-apply" id="sf-apply-btn">Aplicar filtros</button>' +
-                        '<button class="sf-clear" id="sf-clear-btn">✕ Limpiar</button>' +
-                    '</div>' +
-                '</div>' +
-
-            '</div>';
-
-        $('<div class="div-filters"></div>').appendTo('.filters').html(html);
-        updatePriceSlider(precioMax);
+  ajaxPromise(url, 'GET', 'json')
+    .then(function(data) {
+      var tickets = Array.isArray(data) ? data : [];
+      renderTickets(tickets);
+      initMainMap(tickets);
+      updateFiltersFromResults(tickets);
+      var info = document.getElementById('shop-results-info');
+      if (info) {
+        info.textContent = tickets.length + ' entrada' + (tickets.length !== 1 ? 's' : '') +
+          ' encontrada' + (tickets.length !== 1 ? 's' : '');
+      }
     })
-    .catch(function () {
-        console.warn('[Tienda] No se pudieron cargar las opciones de filtro');
+    .catch(function(e) {
+      console.error('ajaxForSearch', e);
+      document.getElementById('shop-tickets-grid').innerHTML =
+        '<p class="shop-msg">Error al cargar las entradas.</p>';
     });
 }
 
-function updatePriceSlider(maxVal) {
-    var min   = parseInt($('#sf-pmin').val());
-    var max   = parseInt($('#sf-pmax').val());
-    var range = maxVal || parseInt($('#sf-pmax').attr('max')) || 350;
-    if (min > max) { min = max; $('#sf-pmin').val(min); }
-    var leftPct  = (min / range) * 100;
-    var rightPct = ((range - max) / range) * 100;
-    $('#sf-fill').css({ left: leftPct + '%', right: rightPct + '%' });
-    $('#sf-pmin-val').text(min + ' €');
-    $('#sf-pmax-val').text(max + ' €');
+/* ── Carga opciones de filtros desde servidor ──────────────── */
+function loadFilters() {
+  ajaxPromise('module/1_shop/ctrl/ctrl_shop.php?op=shopFilters', 'GET', 'json')
+    .then(function(f) {
+      buildCheckList('sf-list-tipo-evento', f.tipos_evento || [], 'tiposEvento');
+      buildEquipoList(f.equipos || []);
+      buildCheckList('sf-list-ciudades', f.ciudades || [], 'ciudades');
+      buildCheckList('sf-list-estados',  f.estados  || [], 'estados');
+      buildTemporadaSelect(f.temporadas || []);
+
+      /* Pre-marcar equipo desde URL */
+      if (activeFilter._pendingEquipo) {
+        var labels = document.querySelectorAll('#sf-list-equipos .sf-check-label');
+        labels.forEach(function(lbl) {
+          if (lbl.textContent.trim() === activeFilter._pendingEquipo) {
+            lbl.querySelector('.sf-check').checked = true;
+            activeFilter.equipos.push(activeFilter._pendingEquipo);
+          }
+        });
+        delete activeFilter._pendingEquipo;
+        applyFilters();
+      }
+    })
+    .catch(function(e) { console.error('loadFilters', e); });
 }
 
-function getChecked(groupId) {
-    var vals = [];
-    $('#' + groupId + ' .sf-check:checked').each(function () {
-        vals.push($(this).val());
+/* ── Construye una lista de checkboxes genérica ─────────────── */
+function buildCheckList(containerId, items, filterKey) {
+  var container = document.getElementById(containerId);
+  if (!container) return;
+  container.innerHTML = '';
+  items.forEach(function(item) {
+    var label = document.createElement('label');
+    label.className = 'sf-check-label';
+    label.innerHTML =
+      '<input type="checkbox" class="sf-check" value="' + escHtml(item) + '">' +
+      '<span class="sf-check-box"></span>' +
+      escHtml(item);
+    container.appendChild(label);
+
+    var chk = label.querySelector('.sf-check');
+    chk.checked = activeFilter[filterKey].includes(item);
+    chk.addEventListener('change', function() {
+      var val = this.value;
+      if (this.checked) {
+        if (!activeFilter[filterKey].includes(val)) activeFilter[filterKey].push(val);
+      } else {
+        activeFilter[filterKey] = activeFilter[filterKey].filter(function(v) { return v !== val; });
+      }
+      applyFilters();
     });
-    return vals;
+  });
 }
 
+/* ── Lista de equipos (con color) ──────────────────────────── */
+function buildEquipoList(equipos) {
+  var container = document.getElementById('sf-list-equipos');
+  if (!container) return;
+  container.innerHTML = '';
+  equipos.forEach(function(eq) {
+    var color = eq.color_principal || '#FF5C00';
+    var label = document.createElement('label');
+    label.className = 'sf-check-label';
+    label.innerHTML =
+      '<input type="checkbox" class="sf-check" value="' + escHtml(eq.nombre) + '">' +
+      '<span class="sf-check-box"></span>' +
+      '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + color + ';margin-right:4px;flex-shrink:0"></span>' +
+      escHtml(eq.nombre);
+    container.appendChild(label);
+
+    var chk = label.querySelector('.sf-check');
+    chk.checked = activeFilter.equipos.includes(eq.nombre);
+    chk.addEventListener('change', function() {
+      var val = this.value;
+      if (this.checked) {
+        if (!activeFilter.equipos.includes(val)) activeFilter.equipos.push(val);
+      } else {
+        activeFilter.equipos = activeFilter.equipos.filter(function(v) { return v !== val; });
+      }
+      applyFilters();
+    });
+  });
+}
+
+/* ── Select de temporada ───────────────────────────────────── */
+function buildTemporadaSelect(temporadas) {
+  var sel = document.getElementById('sf-sel-temporada');
+  if (!sel) return;
+  temporadas.forEach(function(t) {
+    var opt = document.createElement('option');
+    opt.value = t; opt.textContent = t;
+    sel.appendChild(opt);
+  });
+  if (activeFilter.temporada) sel.value = activeFilter.temporada;
+  sel.addEventListener('change', function() {
+    activeFilter.temporada = this.value;
+    applyFilters();
+  });
+}
+
+/* ── Eventos de filtros (tabs, search, range, clear) ────────── */
+function bindFilterEvents() {
+  setTipoTab(activeFilter.tipo);
+
+  /* Tipo tabs */
+  document.querySelectorAll('.sf-tab').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.sf-tab').forEach(function(b) { b.classList.remove('sf-active'); });
+      btn.classList.add('sf-active');
+      activeFilter.tipo = btn.dataset.tipo;
+      applyFilters();
+    });
+  });
+
+  /* Precio range */
+  var priceRange = document.getElementById('sf-price-range');
+  var priceVal   = document.getElementById('sf-price-val');
+  var priceFill  = document.getElementById('sf-price-fill');
+  if (priceRange) {
+    priceRange.value          = activeFilter.precioMax;
+    priceVal.textContent      = activeFilter.precioMax + ' €';
+    priceFill.style.width     = (activeFilter.precioMax / 250 * 100) + '%';
+    priceRange.addEventListener('input', function() {
+      activeFilter.precioMax = parseInt(this.value, 10);
+      priceVal.textContent   = this.value + ' €';
+      priceFill.style.width  = (this.value / 250 * 100) + '%';
+      applyFilters();
+    });
+  }
+
+  /* Limpiar */
+  var btnClear = document.getElementById('sf-btn-clear');
+  if (btnClear) {
+    btnClear.addEventListener('click', function() {
+      clearAllFilters();
+    });
+  }
+
+  /* Botón volver al detalle */
+  document.getElementById('btn-back-list').addEventListener('click', function() {
+    showListView();
+  });
+}
+
+function setTipoTab(tipo) {
+  document.querySelectorAll('.sf-tab').forEach(function(btn) {
+    btn.classList.toggle('sf-active', btn.dataset.tipo === tipo);
+  });
+  var hsSel = document.getElementById('hs-tipo-sel');
+  if (hsSel) hsSel.value = tipo;
+}
+
+function clearAllFilters() {
+  filter_button('clear');
+  activeFilter = { tipo:'todos', search:'', tiposEvento:[], equipos:[], ciudades:[], temporada:'', estados:[], precioMax:250 };
+  document.querySelectorAll('.sf-check').forEach(function(cb) { cb.checked = false; });
+  var sel = document.getElementById('sf-sel-temporada');
+  if (sel) sel.value = '';
+  var hsInput = document.getElementById('hs-input');
+  if (hsInput) hsInput.value = '';
+  var hsSel = document.getElementById('hs-tipo-sel');
+  if (hsSel) hsSel.value = 'todos';
+  var pr  = document.getElementById('sf-price-range');
+  if (pr) { pr.value = 250; document.getElementById('sf-price-val').textContent = '250 €'; document.getElementById('sf-price-fill').style.width = '100%'; }
+  setTipoTab('todos');
+  applyFilters();
+}
+
+/* ── Aplica filtros y re-renderiza ─────────────────────────── */
 function applyFilters() {
-    currentFilters.ciudades    = getChecked('sf-ciudades');
-    currentFilters.categorias  = getChecked('sf-categorias');
-    currentFilters.equipos     = getChecked('sf-equipos');
-    currentFilters.estados     = getChecked('sf-estados');
-    currentFilters.precio_min  = parseInt($('#sf-pmin').val()) || 0;
-    currentFilters.precio_max  = parseInt($('#sf-pmax').val()) || 350;
-    currentFilters.fecha_desde = $('#sf-fecha-desde').val() || '';
-    currentFilters.fecha_hasta = $('#sf-fecha-hasta').val() || '';
-    currentFilters.solo_disp   = $('#sf-solo-disp').is(':checked');
-    currentFilters.solo_dest   = $('#sf-solo-dest').is(':checked');
-    loadItems();
+  filter_button('save');
+  ajaxForSearch();
 }
 
-function filter_button() {
-    /* Slider de precio en tiempo real */
-    $(document).on('input', '#sf-pmin, #sf-pmax', function () {
-        updatePriceSlider(parseInt($('#sf-pmax').attr('max')));
+/* ── Renderiza tarjetas ────────────────────────────────────── */
+function renderTickets(list) {
+  var grid = document.getElementById('shop-tickets-grid');
+  if (!grid) return;
+
+  if (!list.length) {
+    grid.innerHTML = '<p class="shop-msg">No hay entradas con los filtros seleccionados.</p>';
+    return;
+  }
+
+  grid.innerHTML = '';
+  list.forEach(function(t) {
+    var card = document.createElement('div');
+    card.className = 'ticket-card' + (t.precio >= 150 ? ' destacado' : '');
+
+    var headerHTML = buildCardHeader(t);
+    var metaHTML   = buildCardMeta(t);
+
+    card.innerHTML =
+      headerHTML +
+      '<div class="tc-top">' +
+        '<span class="tc-tipo badge-pres">' + (t.tipo === 'evento' ? (EVT_ICONS[t.subtipo] || '🏀') + ' ' + t.subtipo : '⚡ Partido') + '</span>' +
+        (t.precio >= 150 ? '<span class="tc-dest">Destacado</span>' : '') +
+      '</div>' +
+      '<div class="tc-title">' + escHtml(t.nombre) + '</div>' +
+      '<div class="tc-meta">' + metaHTML + '</div>' +
+      '<div class="tc-footer">' +
+        '<span class="tc-price">' + t.precio + ' €</span>' +
+        '<span class="tc-disp">Disponible</span>' +
+        '<button class="tc-btn" data-id="' + t.id + '" data-tipo="' + t.tipo + '">Ver detalle</button>' +
+      '</div>';
+
+    card.querySelector('.tc-btn').addEventListener('click', function() {
+      showDetail(parseInt(this.dataset.id), this.dataset.tipo);
     });
 
-    /* Aplicar */
-    $(document).on('click', '#sf-apply-btn', applyFilters);
-
-    /* Limpiar */
-    $(document).on('click', '#sf-clear-btn', function () {
-        var maxVal = parseInt($('#sf-pmax').attr('max')) || 350;
-        currentFilters = {
-            tipo: 'Todos', ciudades: [], categorias: [], equipos: [], estados: [],
-            precio_min: 0, precio_max: maxVal,
-            fecha_desde: '', fecha_hasta: '',
-            solo_disp: false, solo_dest: false
-        };
-        $('.sf-check').prop('checked', false);
-        $('#sf-pmin').val(0);
-        $('#sf-pmax').val(maxVal);
-        $('#sf-fecha-desde, #sf-fecha-hasta').val('');
-        $('#sf-solo-disp, #sf-solo-dest').prop('checked', false);
-        updatePriceSlider(maxVal);
-        loadItems();
-    });
-
-    /* Navegación carousel – prev/next */
-    $(document).on('click', '.tc-btn-prev, .tc-btn-next', function (e) {
-        e.stopPropagation();
-        var $car = $(this).closest('.tc-carousel');
-        var current = parseInt($car.data('slide')) || 0;
-        var dir = $(this).hasClass('tc-btn-next') ? 1 : -1;
-        goToSlide($car, current + dir);
-    });
-
-    /* Navegación carousel – dots */
-    $(document).on('click', '.tc-dot', function (e) {
-        e.stopPropagation();
-        var $car = $(this).closest('.tc-carousel');
-        goToSlide($car, parseInt($(this).data('idx')));
-    });
+    grid.appendChild(card);
+  });
 }
 
-function formatFecha(dateStr) {
-    var d     = dateStr.split('-');
-    var meses = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-    return parseInt(d[2]) + ' ' + meses[parseInt(d[1]) - 1] + ' ' + d[0];
+function buildCardHeader(t) {
+  if (t.tipo === 'partido') {
+    var cL = t.color_local      || '#444';
+    var cV = t.color_visitante  || '#444';
+    return '<div class="tc-vs-header" style="background:linear-gradient(135deg,' + cL + '33,#111,' + cV + '33)">' +
+      '<div class="tc-vs-team-blk">' +
+        '<div class="tc-vs-badge" style="background:' + cL + '">' + (t.abrev_local || '') + '</div>' +
+        '<div class="tc-vs-team-lbl">' + escHtml(t.equipo_local || '') + '</div>' +
+      '</div>' +
+      '<div class="tc-vs-sep">' + (t.estado === 'Finalizado' ? (t.puntos_local + '-' + t.puntos_visitante) : 'VS') + '</div>' +
+      '<div class="tc-vs-team-blk">' +
+        '<div class="tc-vs-badge" style="background:' + cV + '">' + (t.abrev_visitante || '') + '</div>' +
+        '<div class="tc-vs-team-lbl">' + escHtml(t.equipo_visitante || '') + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+  var icon = EVT_ICONS[t.subtipo] || '🏀';
+  var grad = ['#1a0900','#001408','#00091a','#1a001a'][parseInt(t.id) % 4];
+  if (t.imagen_url) {
+    return '<div class="tc-img-header" style="background:' + grad + '">' +
+      '<img src="' + escHtml(t.imagen_url) + '" alt="" onerror="this.parentElement.innerHTML=\'<div class=tc-img-fallback>' + icon + '</div>\'">' +
+      '<div class="tc-img-overlay"></div>' +
+    '</div>';
+  }
+  return '<div class="tc-img-header" style="background:' + grad + '">' +
+    '<div class="tc-img-fallback">' + icon + '</div>' +
+  '</div>';
 }
 
-function buildLugar(estadio, ciudad) {
-    if (estadio && ciudad) return estadio + ', ' + ciudad;
-    return ciudad || estadio || '';
+function buildCardMeta(t) {
+  var lines = [];
+  lines.push('<span>📅 ' + fmtDate(t.fecha) + '</span>');
+  if (t.ciudad)  lines.push('<span>📍 ' + escHtml(t.ciudad) + '</span>');
+  if (t.estadio) lines.push('<span>🏟 ' + escHtml(t.estadio) + '</span>');
+  if (t.tipo === 'partido' && t.estado) {
+    var cls = t.estado === 'Finalizado' ? 'tc-tag-fin' : 'tc-tag-prog';
+    lines.push('<span class="tc-tag ' + cls + '">' + t.estado + '</span>');
+  }
+  return lines.join('');
 }
 
-function initMainMap() {
-    if (mainMap) return;
-    mainMap = L.map('shop-main-map', { zoomControl: true }).setView([40.4168, -3.7038], 5);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-    }).addTo(mainMap);
-}
+/* ── Vista detalle ─────────────────────────────────────────── */
+function showDetail(id, tipo) {
+  ajaxPromise('module/1_shop/ctrl/ctrl_shop.php?op=shopDetail&id=' + id + '&tipo=' + tipo, 'GET', 'json')
+    .then(function(data) {
+      if (!data) { alert('No se encontró el detalle.'); return; }
 
-function clearMainMapMarkers() {
-    mainMapMarkers.forEach(function (m) { if (mainMap) mainMap.removeLayer(m); });
-    mainMapMarkers = [];
-}
+      var precios = { 'Finals':200,'All-Star Game':150,'Playoffs':120,'Draft':85,'Summer League':60,'Regular Season':50,'Otro':70 };
+      var precio  = tipo === 'evento' ? (precios[data.tipo] || 70) : 75;
 
-function updateMainMapMarkers(data) {
-    if (!mainMap) return;
-    clearMainMapMarkers();
-    if (!Array.isArray(data) || data.length === 0) return;
+      document.getElementById('shop-detail-content').innerHTML = tipo === 'evento'
+        ? buildEventoDetail(data, precio)
+        : buildPartidoDetail(data, precio);
 
-    var byCity = {};
-    data.forEach(function (item) {
-        var city = item.ciudad;
-        if (!city) return;
-        if (!byCity[city]) byCity[city] = [];
-        byCity[city].push(item);
-    });
+      document.getElementById('shop-list-view').style.display  = 'none';
+      document.getElementById('shop-map-wrap').style.display   = 'none';
+      document.getElementById('shop-detail-view').style.display = '';
 
-    var cities = Object.keys(byCity);
-    if (cities.length === 0) return;
+      /* Destroy previous detail map */
+      if (detailMap) { detailMap.remove(); detailMap = null; }
 
-    var geocodeQueue = [];
-    cities.forEach(function (city) {
-        if (cityGeoCache[city]) {
-            placeMainMarker(city, cityGeoCache[city].lat, cityGeoCache[city].lng, byCity[city]);
-        } else {
-            geocodeQueue.push({ city: city, items: byCity[city] });
-        }
-    });
+      /* Init detail Leaflet map */
+      if (data.latitud && data.longitud) {
+        initDetailMap(parseFloat(data.latitud), parseFloat(data.longitud),
+                      data.estadio || data.ciudad, data);
+      }
 
-
-    geocodeQueue.forEach(function (entry, i) {
-        setTimeout(function () {
-            fetch(
-                'https://nominatim.openstreetmap.org/search?q=' +
-                encodeURIComponent(entry.city) + '&format=json&limit=1',
-                { headers: { 'Accept-Language': 'es' } }
-            )
-            .then(function (r) { return r.json(); })
-            .then(function (results) {
-                if (results && results.length > 0) {
-                    var lat = parseFloat(results[0].lat);
-                    var lng = parseFloat(results[0].lon);
-                    cityGeoCache[entry.city] = { lat: lat, lng: lng };
-                    placeMainMarker(entry.city, lat, lng, entry.items);
-
-                }
-            })
-            .catch(function () {});
-        }, i * 1200);
-    });
-}
-
-
-function placeMainMarker(city, lat, lng, items) {
-    var count = items.length;
-    var icon = L.divIcon({
-        html: '<div style="position:relative;width:38px;height:38px">' +
-            '<div style="width:38px;height:38px;border-radius:50%;background:#FF5C00;border:2.5px solid #fff;' +
-                'display:flex;align-items:center;justify-content:center;font-size:17px;' +
-                'box-shadow:0 0 14px rgba(255,92,0,.7)">🏀</div>' +
-            '<span style="position:absolute;top:-4px;right:-4px;background:#fff;color:#FF5C00;' +
-                'border-radius:50%;min-width:17px;height:17px;font-size:10px;font-weight:900;' +
-                'display:flex;align-items:center;justify-content:center;font-family:sans-serif;' +
-                'padding:0 2px;border:1px solid #FF5C00">' + count + '</span>' +
-        '</div>',
-        className: '',
-        iconSize:    [38, 38],
-        iconAnchor:  [19, 19],
-        popupAnchor: [0, -22]
-    });
-
-    var popupHtml =
-        '<div style="min-width:210px;max-width:290px;font-family:\'DM Sans\',sans-serif">' +
-        '<div style="font-family:\'Barlow Condensed\',sans-serif;font-size:1.1rem;font-weight:900;' +
-             'color:#FF5C00;margin-bottom:8px;letter-spacing:.04em">📍 ' + city + '</div>';
-
-    items.slice(0, 6).forEach(function (item) {
-        var fecha   = item.fecha ? formatFecha(item.fecha) : '';
-        var horaStr = item.hora  ? ' · ' + item.hora.substring(0, 5) + 'h' : '';
-        var icon2   = item.tipo_entrada === 'Streaming' ? '📺' : '🏟️';
-        popupHtml +=
-            '<div style="border-top:1px solid rgba(255,255,255,.1);padding:8px 0">' +
-                '<div style="font-weight:700;font-size:.84rem;color:#F5F0E8;line-height:1.3">' + item.titulo + '</div>' +
-                '<div style="font-size:.72rem;color:#888;margin-top:2px">' +
-                    icon2 + ' ' + item.tipo_entrada +
-                    (fecha ? ' &nbsp;·&nbsp; 📅 ' + fecha + horaStr : '') +
-                '</div>' +
-                '<div style="display:flex;align-items:center;gap:8px;margin-top:5px">' +
-                    '<span style="font-family:\'Barlow Condensed\',sans-serif;font-weight:900;font-size:1rem;color:#FF5C00">' +
-                        parseFloat(item.precio).toFixed(2) + ' €' +
-                    '</span>' +
-                    '<button onclick="loadDetail(\'' + item.id_item + '\')" ' +
-                        'style="background:#FF5C00;color:#fff;border:none;border-radius:6px;padding:4px 11px;' +
-                        'font-size:.75rem;font-weight:700;cursor:pointer;font-family:inherit">' +
-                        'Ver →' +
-                    '</button>' +
-                '</div>' +
-            '</div>';
-    });
-
-    if (items.length > 6) {
-        popupHtml += '<div style="font-size:.74rem;color:#888;text-align:center;padding-top:4px">+' +
-            (items.length - 6) + ' más en esta ciudad</div>';
-    }
-
-    popupHtml += '</div>';
-
-    var marker = L.marker([lat, lng], { icon: icon })
-        .bindPopup(popupHtml, { maxWidth: 310 })
-        .addTo(mainMap);
-
-    mainMapMarkers.push(marker);
-}
-
-
-function leafletDetail(ciudad, estadio) {
-    var query = (estadio ? estadio + ', ' : '') + (ciudad || '');
-
-    fetch(
-        'https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(query) +
-        '&format=json&limit=1',
-        { headers: { 'Accept-Language': 'es' } }
-    )
-    .then(function (r) { return r.json(); })
-    .then(function (results) {
-        var lat, lng;
-        if (results && results.length > 0) {
-            lat = parseFloat(results[0].lat);
-            lng = parseFloat(results[0].lon);
-        } else {
-            lat = 40.4168;
-            lng = -3.7038;
-        }
-        detailMap = L.map('detail-map').setView([lat, lng], 14);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        }).addTo(detailMap);
-        var orangeIcon = L.divIcon({
-            html: '<div style="width:22px;height:22px;border-radius:50% 50% 50% 0;background:#FF5C00;border:2px solid #fff;transform:rotate(-45deg);box-shadow:0 0 10px rgba(255,92,0,.7)"></div>',
-            className: '',
-            iconSize:    [22, 22],
-            iconAnchor:  [11, 22],
-            popupAnchor: [0, -24]
-        });
-        L.marker([lat, lng], { icon: orangeIcon })
-            .bindPopup(
-                '<strong style="color:#FF5C00">' + (estadio || ciudad) + '</strong>' +
-                (ciudad ? '<br><span style="color:#aaa;font-size:.8rem">' + ciudad + '</span>' : '')
-            )
-            .addTo(detailMap)
-            .openPopup();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     })
-    .catch(function (err) {
-        console.warn('[Leaflet] Geocoding error:', err);
-    });
+    .catch(function(e) { console.error('showDetail', e); });
 }
-$(document).ready(function () {
-    initMainMap();
-    loadItems();
-    print_filters();
-    filter_button();
-    clicks();
 
-    $(document).on('click', '.btn-detail', function () {
-        loadDetail($(this).data('id'));
+function buildEventoDetail(d, precio) {
+  var icon = EVT_ICONS[d.tipo] || '🏀';
+  var imgHTML = d.imagen_url
+    ? '<div class="detail-img-wrap"><img src="' + escHtml(d.imagen_url) + '" alt="" onerror="this.parentElement.innerHTML=\'<div class=detail-img-fb>' + icon + '</div>\'"><\/div>'
+    : '<div class="detail-img-wrap"><div class="detail-img-fb">' + icon + '</div></div>';
+
+  return imgHTML +
+    '<div class="detail-card">' +
+      '<span class="tc-tipo badge-pres detail-tipo-badge">' + icon + ' ' + escHtml(d.tipo) + '</span>' +
+      '<h2 class="detail-title">' + escHtml(d.nombre) + '</h2>' +
+      '<p class="detail-info">📅 ' + fmtDate(d.fecha_inicio) + (d.fecha_fin && d.fecha_fin !== d.fecha_inicio ? ' — ' + fmtDate(d.fecha_fin) : '') + '</p>' +
+      '<p class="detail-info">📍 ' + escHtml(d.estadio || '') + ', ' + escHtml(d.ciudad || '') + '</p>' +
+      (d.capacidad ? '<p class="detail-info">👥 Capacidad: ' + parseInt(d.capacidad).toLocaleString('es-ES') + ' espectadores</p>' : '') +
+      (d.descripcion ? '<p class="detail-desc">' + escHtml(d.descripcion) + '</p>' : '') +
+      '<div class="detail-buy">' +
+        '<span class="detail-price">' + precio + ' €</span>' +
+        '<button class="tc-btn-comprar">Comprar entrada</button>' +
+      '</div>' +
+    '</div>';
+}
+
+function buildPartidoDetail(d, precio) {
+  var cL = d.color_local     || '#444';
+  var cV = d.color_visitante || '#444';
+  var estadoClass = d.estado === 'Finalizado' ? 'pd-estado-fin' : d.estado === 'En Juego' ? 'pd-estado-live' : 'pd-estado-prog';
+
+  var jugadoresLocal = '';
+  var jugadoresVisitante = '';
+  if (d.jugadores_local) {
+    d.jugadores_local.slice(0, 5).forEach(function(j) {
+      jugadoresLocal += buildPlayerRow(j, cL);
     });
+  }
+  if (d.jugadores_visitante) {
+    d.jugadores_visitante.slice(0, 5).forEach(function(j) {
+      jugadoresVisitante += buildPlayerRow(j, cV);
+    });
+  }
+
+  return '<div id="shop-ticket-detail">' +
+    '<div class="pd-hero" style="background:linear-gradient(135deg,' + cL + '1a,#111,' + cV + '1a)">' +
+      '<div class="pd-hero-team">' +
+        logoHTML(d.logo_local, d.abrev_local, cL) +
+        '<div class="pd-team-name">' + escHtml(d.equipo_local || '') + '</div>' +
+        '<div class="pd-team-conf" style="color:' + cL + '">' + (d.abrev_local || '') + '</div>' +
+      '</div>' +
+      '<div class="pd-hero-center">' +
+        (d.estado === 'Finalizado'
+          ? '<div class="pd-score"><span>' + d.puntos_local + '</span><span class="pd-score-sep">-</span><span>' + d.puntos_visitante + '</span></div>'
+          : '<div class="pd-vs">VS</div>') +
+        '<span class="pd-estado ' + estadoClass + '">' + (d.estado || '') + '</span>' +
+      '</div>' +
+      '<div class="pd-hero-team">' +
+        logoHTML(d.logo_visitante, d.abrev_visitante, cV) +
+        '<div class="pd-team-name">' + escHtml(d.equipo_visitante || '') + '</div>' +
+        '<div class="pd-team-conf" style="color:' + cV + '">' + (d.abrev_visitante || '') + '</div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="pd-info-bar">' +
+      '<span>📅 ' + fmtDate(d.fecha) + (d.hora ? ' · ' + d.hora.substring(0,5) : '') + '</span>' +
+      '<span>📍 ' + escHtml(d.estadio || '') + ', ' + escHtml(d.ciudad || '') + '</span>' +
+      (d.capacidad ? '<span>👥 ' + parseInt(d.capacidad).toLocaleString('es-ES') + '</span>' : '') +
+      (d.temporada ? '<span>🗓 Temp. ' + d.temporada + '</span>' : '') +
+    '</div>' +
+
+    '<div class="pd-players-section">' +
+      '<div class="pd-team-col">' +
+        '<div class="pd-team-header" style="border-color:' + cL + '">' + escHtml(d.equipo_local || '') + '</div>' +
+        '<div class="pd-players-list">' + (jugadoresLocal || '<p class="pd-no-players">Sin jugadores</p>') + '</div>' +
+      '</div>' +
+      '<div class="pd-team-col">' +
+        '<div class="pd-team-header" style="border-color:' + cV + '">' + escHtml(d.equipo_visitante || '') + '</div>' +
+        '<div class="pd-players-list">' + (jugadoresVisitante || '<p class="pd-no-players">Sin jugadores</p>') + '</div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="pd-buy">' +
+      '<span class="tc-tipo badge-pres pd-buy-badge">⚡ Partido</span>' +
+      '<span class="pd-price">' + precio + ' €</span>' +
+      '<button class="tc-btn-comprar">Comprar entrada</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function logoHTML(url, abrev, color) {
+  return '<div class="pd-logo-wrap" style="border-color:' + color + '">' +
+    '<img class="pd-logo-img" src="' + escHtml(url || '') + '" alt="' + escHtml(abrev || '') + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
+    '<div class="pd-logo-fb" style="color:' + color + '">' + escHtml(abrev || '') + '</div>' +
+  '</div>';
+}
+
+function buildPlayerRow(j, color) {
+  var initials = ((j.nombre || ' ')[0] + (j.apellido || ' ')[0]).toUpperCase();
+  return '<div class="pd-player">' +
+    '<div class="pd-player-avatar" style="border-color:' + color + '55">' +
+      '<img class="pd-player-img" src="' + escHtml(j.imagen_url || '') + '" alt="' + initials + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
+      '<div class="pd-player-initials" style="color:' + color + '">' + initials + '</div>' +
+    '</div>' +
+    '<div class="pd-player-data">' +
+      '<span class="pd-player-num" style="color:' + color + '">#' + (j.numero_camiseta ?? '') + '</span>' +
+      '<span class="pd-player-name">' + escHtml(j.nombre + ' ' + j.apellido) + '</span>' +
+      '<span class="pd-player-pos">' + escHtml(j.posicion || '') + '</span>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ── Volver a lista ────────────────────────────────────────── */
+function showListView() {
+  document.getElementById('shop-detail-view').style.display = 'none';
+  document.getElementById('shop-list-view').style.display   = '';
+  document.getElementById('shop-map-wrap').style.display    = '';
+  if (detailMap) { detailMap.remove(); detailMap = null; }
+  /* Re-renderizar mapa con los tickets filtrados actuales */
+  applyFilters();
+}
+
+/* ── Mapa Leaflet principal — marcador por ticket ──────────── */
+function initMainMap(tickets) {
+  if (mainMap) { mainMap.remove(); mainMap = null; }
+
+  var mapEl = document.getElementById('shop-main-map');
+  if (!mapEl) return;
+
+  /* Filtrar solo tickets con coordenadas válidas */
+  var conCoords = tickets.filter(function(t) {
+    return t.latitud && t.longitud &&
+           !isNaN(parseFloat(t.latitud)) && !isNaN(parseFloat(t.longitud));
+  });
+
+  if (!conCoords.length) {
+    mapEl.innerHTML = '<p style="text-align:center;color:#555;padding:40px 0">Sin entradas con ubicación para mostrar.</p>';
+    return;
+  }
+
+  mainMap = L.map('shop-main-map').setView([37.5, -95.0], 4);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors'
+  }).addTo(mainMap);
+
+  var bounds = [];
+
+  conCoords.forEach(function(t) {
+    var lat  = parseFloat(t.latitud);
+    var lng  = parseFloat(t.longitud);
+    var esEvento  = t.tipo === 'evento';
+    var color     = esEvento ? '#FF5C00' : '#3B9EFF';
+    var iconHtml  =
+      '<div style="width:15px;height:15px;background:' + color + ';border-radius:50%;' +
+      'border:2.5px solid #fff;box-shadow:0 0 9px ' + color + '99"></div>';
+
+    var icon = L.divIcon({ className:'', html: iconHtml, iconSize:[15,15], iconAnchor:[7,7] });
+
+    var icon2 = esEvento ? (EVT_ICONS[t.subtipo] || '🏀') : '⚡';
+    var titulo = escHtml(t.nombre);
+    var popupContent =
+      '<div style="min-width:180px">' +
+      '<div style="font-family:\'Barlow Condensed\',sans-serif;font-size:1.05rem;font-weight:700;color:#F5F0E8;margin-bottom:4px">' +
+        icon2 + ' ' + titulo +
+      '</div>' +
+      '<div style="color:#888;font-size:.78rem">📅 ' + fmtDate(t.fecha) + '</div>' +
+      (t.estadio ? '<div style="color:#888;font-size:.78rem">🏟 ' + escHtml(t.estadio) + '</div>' : '') +
+      (t.ciudad  ? '<div style="color:#888;font-size:.78rem">📍 ' + escHtml(t.ciudad)  + '</div>' : '') +
+      '<div style="margin-top:6px;font-family:\'Barlow Condensed\',sans-serif;font-size:1rem;font-weight:900;color:' + color + '">' + t.precio + ' €</div>' +
+      '<button onclick="showDetail(' + t.id + ',\'' + t.tipo + '\')" ' +
+        'style="margin-top:6px;background:' + color + ';color:#fff;border:none;border-radius:6px;' +
+        'padding:5px 12px;font-size:.78rem;cursor:pointer;font-weight:700">Ver detalle</button>' +
+      '</div>';
+
+    L.marker([lat, lng], { icon: icon })
+      .addTo(mainMap)
+      .bindPopup(popupContent);
+
+    bounds.push([lat, lng]);
+  });
+
+  if (bounds.length > 1) {
+    mainMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
+  } else if (bounds.length === 1) {
+    mainMap.setView(bounds[0], 12);
+  }
+}
+
+/* ── Mapa Leaflet de detalle ───────────────────────────────── */
+function initDetailMap(lat, lng, nombre, data) {
+  detailMap = L.map('detail-map').setView([lat, lng], 14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors'
+  }).addTo(detailMap);
+
+  var orangeIcon = L.divIcon({
+    className: '',
+    html: '<div style="width:18px;height:18px;background:#FF5C00;border-radius:50%;border:3px solid #fff;box-shadow:0 0 12px rgba(255,92,0,.8)"></div>',
+    iconSize: [18, 18],
+    iconAnchor: [9, 9]
+  });
+
+  var popupContent = '<strong style="font-family:Barlow Condensed,sans-serif;font-size:1rem;color:#F5F0E8">' + escHtml(nombre || '') + '</strong>';
+  if (data && data.ciudad) popupContent += '<br><span style="color:#888;font-size:.8rem">📍 ' + escHtml(data.ciudad) + '</span>';
+
+  L.marker([lat, lng], { icon: orangeIcon })
+    .addTo(detailMap)
+    .bindPopup(popupContent)
+    .openPopup();
+}
+
+/* ── Actualiza listas del sidebar con los resultados actuales ── */
+function updateFiltersFromResults(tickets) {
+  var ciudades = [], equipos = [];
+  tickets.forEach(function(t) {
+    if (t.ciudad && !ciudades.includes(t.ciudad)) ciudades.push(t.ciudad);
+    if (t.tipo === 'partido') {
+      if (t.equipo_local     && !equipos.includes(t.equipo_local))     equipos.push(t.equipo_local);
+      if (t.equipo_visitante && !equipos.includes(t.equipo_visitante)) equipos.push(t.equipo_visitante);
+    }
+  });
+  ciudades.sort();
+  equipos.sort();
+  buildCheckList('sf-list-ciudades', ciudades, 'ciudades');
+  buildEquipoList(equipos.map(function(n) { return { nombre: n }; }));
+}
+
+/* ── Utilidad: escapar HTML ────────────────────────────────── */
+function escHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+document.addEventListener('DOMContentLoaded', function() {
+  filter_button('load');
+
+  var hsInput = document.getElementById('hs-input');
+  if (hsInput && activeFilter.search) hsInput.value = activeFilter.search;
+  setTipoTab(activeFilter.tipo);
+
+  readURLParams();
+  loadFilters();
+  bindFilterEvents();
+
+  if (activeFilter._pendingId) {
+    showDetail(activeFilter._pendingId, activeFilter._pendingTipo);
+    delete activeFilter._pendingId;
+    delete activeFilter._pendingTipo;
+  }
+
+  applyFilters();
 });

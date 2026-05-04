@@ -1,223 +1,243 @@
 <?php
-include_once(__DIR__ . '/../../../model/connect.php');
+$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v7 copy/';
+include_once($path . "model/connect.php");
 
-class DAOShop {
+class DAOShop
+{
+    private $precios = [
+        'Finals' => 200, 'All-Star Game' => 150, 'Playoffs' => 120,
+        'Draft'  => 85,  'Summer League' => 60,  'Regular Season' => 50,
+        'Otro'   => 70,  'Partido' => 75
+    ];
 
-    function select_partidos($offset, $limit, $filters = []) {
-        $where  = ['1=1'];
-        $params = [];
+    /* ── Todos los tickets (eventos + partidos unidos) ────── */
+    function selectAll($params = [])
+    {
+        $conexion  = connect::con();
+        $tipo      = $params['tipo']        ?? 'todos';
+        $search    = trim($params['search'] ?? '');
+        $tiposEvto = $params['tiposEvento'] ?? [];
+        $equipos   = $params['equipos']     ?? [];
+        $ciudades  = $params['ciudades']    ?? [];
+        $temporada = $params['temporada']   ?? '';
+        $estados   = $params['estados']     ?? [];
+        $precioMax = (int)($params['precioMax'] ?? 250);
 
-        if (!empty($filters['equipos'])) {
-            $phL = []; $phV = [];
-            foreach ($filters['equipos'] as $i => $eq) {
-                $phL[] = ':eql' . $i;  $params[':eql' . $i] = $eq;
-                $phV[] = ':eqv' . $i;  $params[':eqv' . $i] = $eq;
+        $results = [];
+
+        /* ── Eventos ──────────────────────────────────────── */
+        if ($tipo === 'todos' || $tipo === 'evento') {
+            $sql  = "SELECT
+                'evento' AS tipo, e.id_evento AS id, e.nombre,
+                e.tipo AS subtipo, e.fecha_inicio AS fecha, e.fecha_fin,
+                e.descripcion, e.imagen_url,
+                c.nombre AS ciudad, c.estadio_principal AS estadio,
+                c.latitud, c.longitud, c.capacidad_estadio AS capacidad,
+                NULL AS equipo_local,  NULL AS equipo_visitante,
+                NULL AS abrev_local,   NULL AS abrev_visitante,
+                NULL AS color_local,   NULL AS color_visitante,
+                NULL AS estado,        NULL AS temporada,
+                NULL AS puntos_local,  NULL AS puntos_visitante,
+                NULL AS conferencia_local
+            FROM eventos e
+            JOIN ciudades c ON e.id_ciudad = c.id_ciudad";
+            $where = [];
+            $bind  = [];
+
+            if ($search !== '') {
+                $where[] = "e.nombre LIKE ?";
+                $bind[]  = '%' . $search . '%';
             }
-            $where[] = '(el.nombre IN (' . implode(',', $phL) . ') OR evit.nombre IN (' . implode(',', $phV) . '))';
-        }
-
-        if (!empty($filters['estados'])) {
-            $ph = [];
-            foreach ($filters['estados'] as $i => $est) {
-                $ph[] = ':est' . $i;
-                $params[':est' . $i] = $est;
+            if (!empty($tiposEvto)) {
+                $ph      = implode(',', array_fill(0, count($tiposEvto), '?'));
+                $where[] = "e.tipo IN ($ph)";
+                $bind    = array_merge($bind, $tiposEvto);
             }
-            $where[] = 'p.estado IN (' . implode(',', $ph) . ')';
-        }
-
-        if (!empty($filters['ciudades'])) {
-            $ph = [];
-            foreach ($filters['ciudades'] as $i => $ciu) {
-                $ph[] = ':ciu' . $i;
-                $params[':ciu' . $i] = $ciu;
+            if (!empty($ciudades)) {
+                $ph      = implode(',', array_fill(0, count($ciudades), '?'));
+                $where[] = "c.nombre IN ($ph)";
+                $bind    = array_merge($bind, $ciudades);
             }
-            $where[] = 'ciu.nombre IN (' . implode(',', $ph) . ')';
+
+            if ($where) $sql .= ' WHERE ' . implode(' AND ', $where);
+
+            $stmt = $conexion->prepare($sql);
+            $stmt->execute($bind);
+            $eventos = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($eventos as &$e) {
+                $e['precio'] = $this->precios[$e['subtipo']] ?? 70;
+            }
+            unset($e);
+
+            $eventos = array_values(array_filter($eventos, fn($e) => $e['precio'] <= $precioMax));
+            $results = array_merge($results, $eventos);
         }
 
-        if (!empty($filters['fecha_desde'])) {
-            $where[] = 'p.fecha >= :fecha_desde';
-            $params[':fecha_desde'] = $filters['fecha_desde'];
-        }
-        if (!empty($filters['fecha_hasta'])) {
-            $where[] = 'p.fecha <= :fecha_hasta';
-            $params[':fecha_hasta'] = $filters['fecha_hasta'];
+        /* ── Partidos ─────────────────────────────────────── */
+        if (($tipo === 'todos' || $tipo === 'partido') && $precioMax >= 75) {
+            $sql  = "SELECT
+                'partido' AS tipo, p.id_partido AS id,
+                CONCAT(el.nombre, ' vs ', ev.nombre) AS nombre,
+                'Partido' AS subtipo, p.fecha, NULL AS fecha_fin,
+                CONCAT('Temporada ', p.temporada) AS descripcion,
+                p.imagen_url,
+                cl.nombre AS ciudad, cl.estadio_principal AS estadio,
+                cl.latitud, cl.longitud, cl.capacidad_estadio AS capacidad,
+                el.nombre AS equipo_local,    ev.nombre AS equipo_visitante,
+                el.abreviacion AS abrev_local, ev.abreviacion AS abrev_visitante,
+                el.color_principal AS color_local, ev.color_principal AS color_visitante,
+                p.estado, p.temporada, p.puntos_local, p.puntos_visitante,
+                el.conferencia AS conferencia_local
+            FROM partidos p
+            JOIN equipos el  ON p.id_equipo_local    = el.id_equipo
+            JOIN equipos ev  ON p.id_equipo_visitante = ev.id_equipo
+            JOIN ciudades cl ON el.id_ciudad          = cl.id_ciudad";
+            $where = [];
+            $bind  = [];
+
+            if ($search !== '') {
+                $where[] = "(el.nombre LIKE ? OR ev.nombre LIKE ?)";
+                $bind[]  = '%' . $search . '%';
+                $bind[]  = '%' . $search . '%';
+            }
+            if (!empty($equipos)) {
+                $ph      = implode(',', array_fill(0, count($equipos), '?'));
+                $ph2     = implode(',', array_fill(0, count($equipos), '?'));
+                $where[] = "(el.nombre IN ($ph) OR ev.nombre IN ($ph2))";
+                $bind    = array_merge($bind, $equipos, $equipos);
+            }
+            if (!empty($ciudades)) {
+                $ph      = implode(',', array_fill(0, count($ciudades), '?'));
+                $where[] = "cl.nombre IN ($ph)";
+                $bind    = array_merge($bind, $ciudades);
+            }
+            if ($temporada !== '') {
+                $where[] = "p.temporada = ?";
+                $bind[]  = $temporada;
+            }
+            if (!empty($estados)) {
+                $ph      = implode(',', array_fill(0, count($estados), '?'));
+                $where[] = "p.estado IN ($ph)";
+                $bind    = array_merge($bind, $estados);
+            }
+
+            if ($where) $sql .= ' WHERE ' . implode(' AND ', $where);
+
+            $stmt = $conexion->prepare($sql);
+            $stmt->execute($bind);
+            $partidos = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($partidos as &$p) {
+                $p['precio'] = $this->precios['Partido'];
+            }
+            unset($p);
+
+            $results = array_merge($results, $partidos);
         }
 
-        $sql = "SELECT p.id_partido, p.fecha, p.hora, p.estado,
-                       el.nombre          AS equipo_local,
-                       el.abreviacion     AS abr_local,
-                       el.color_principal AS color_local,
-                       el.imagen_logo     AS logo_local,
-                       evit.nombre          AS equipo_visitante,
-                       evit.abreviacion     AS abr_visitante,
-                       evit.color_principal AS color_visitante,
-                       evit.imagen_logo     AS logo_visitante,
-                       ciu.estadio_principal AS estadio,
-                       ciu.nombre AS ciudad,
-                       (SELECT GROUP_CONCAT(imagen_url ORDER BY numero_camiseta SEPARATOR '|')
-                        FROM (SELECT imagen_url, numero_camiseta FROM jugadores
-                              WHERE id_equipo = el.id_equipo AND activo = 1
-                              ORDER BY numero_camiseta LIMIT 3) tmp_l) AS fotos_local,
-                       (SELECT GROUP_CONCAT(imagen_url ORDER BY numero_camiseta SEPARATOR '|')
-                        FROM (SELECT imagen_url, numero_camiseta FROM jugadores
-                              WHERE id_equipo = evit.id_equipo AND activo = 1
-                              ORDER BY numero_camiseta LIMIT 3) tmp_v) AS fotos_visitante
-                FROM partidos p
-                JOIN equipos el   ON p.id_equipo_local     = el.id_equipo
-                JOIN equipos evit ON p.id_equipo_visitante = evit.id_equipo
-                JOIN ciudades ciu ON el.id_ciudad           = ciu.id_ciudad
-                WHERE " . implode(' AND ', $where) . "
-                ORDER BY p.fecha DESC
-                LIMIT :offset, :limit";
+        connect::close($conexion);
+        return $results;
+    }
 
-        $con  = connect::con();
-        $stmt = $con->prepare($sql);
-        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-        $stmt->bindValue(':limit',  $limit,  PDO::PARAM_INT);
-        foreach ($params as $k => $v) {
-            $stmt->bindValue($k, $v, PDO::PARAM_STR);
-        }
+    /* ── Opciones de filtros ────────────────────────────────── */
+    function getFilters()
+    {
+        $conexion = connect::con();
+
+        $stmt = $conexion->prepare("SELECT DISTINCT tipo FROM eventos ORDER BY tipo");
         $stmt->execute();
-        return $stmt->fetchAll();
-    }
+        $filters['tipos_evento'] = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'tipo');
 
-    function select_one_partido($id) {
-        $sql = "SELECT p.id_partido, p.fecha, p.hora, p.estado,
-                       el.nombre   AS equipo_local,
-                       el.color_principal AS color_local,
-                       evit.nombre AS equipo_visitante,
-                       evit.color_principal AS color_visitante,
-                       ciu.estadio_principal AS estadio,
-                       ciu.nombre AS ciudad
-                FROM partidos p
-                JOIN equipos el   ON p.id_equipo_local     = el.id_equipo
-                JOIN equipos evit ON p.id_equipo_visitante = evit.id_equipo
-                JOIN ciudades ciu ON el.id_ciudad           = ciu.id_ciudad
-                WHERE p.id_partido = :id";
-
-        $con  = connect::con();
-        $stmt = $con->prepare($sql);
-        $stmt->execute([':id' => $id]);
-        return $stmt->fetch();
-    }
-
-    function select_eventos($offset, $limit, $filters = []) {
-        $where  = ['1=1'];
-        $params = [];
-
-        if (!empty($filters['ciudades'])) {
-            $ph = [];
-            foreach ($filters['ciudades'] as $i => $ciu) {
-                $ph[] = ':ciu' . $i;
-                $params[':ciu' . $i] = $ciu;
-            }
-            $where[] = 'ciu.nombre IN (' . implode(',', $ph) . ')';
-        }
-
-        if (!empty($filters['categorias'])) {
-            $ph = [];
-            foreach ($filters['categorias'] as $i => $cat) {
-                $ph[] = ':cat' . $i;
-                $params[':cat' . $i] = $cat;
-            }
-            $where[] = 'ev.tipo IN (' . implode(',', $ph) . ')';
-        }
-
-        if (!empty($filters['fecha_desde'])) {
-            $where[] = 'ev.fecha_inicio >= :fecha_desde';
-            $params[':fecha_desde'] = $filters['fecha_desde'];
-        }
-        if (!empty($filters['fecha_hasta'])) {
-            $where[] = 'ev.fecha_inicio <= :fecha_hasta';
-            $params[':fecha_hasta'] = $filters['fecha_hasta'];
-        }
-
-        $sql = "SELECT ev.id_evento, ev.nombre, ev.tipo,
-                       ev.fecha_inicio, ev.fecha_fin,
-                       ev.descripcion, ev.imagen_url,
-                       ciu.nombre AS ciudad,
-                       ciu.estadio_principal AS estadio
-                FROM eventos ev
-                JOIN ciudades ciu ON ev.id_ciudad = ciu.id_ciudad
-                WHERE " . implode(' AND ', $where) . "
-                ORDER BY ev.fecha_inicio DESC
-                LIMIT :offset, :limit";
-
-        $con  = connect::con();
-        $stmt = $con->prepare($sql);
-        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-        $stmt->bindValue(':limit',  $limit,  PDO::PARAM_INT);
-        foreach ($params as $k => $v) {
-            $stmt->bindValue($k, $v, PDO::PARAM_STR);
-        }
+        $stmt = $conexion->prepare("SELECT id_equipo, nombre, abreviacion, color_principal FROM equipos ORDER BY nombre");
         $stmt->execute();
-        return $stmt->fetchAll();
+        $filters['equipos'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $stmt = $conexion->prepare("SELECT DISTINCT nombre FROM ciudades ORDER BY nombre");
+        $stmt->execute();
+        $filters['ciudades'] = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'nombre');
+
+        $stmt = $conexion->prepare("SELECT DISTINCT temporada FROM partidos WHERE temporada IS NOT NULL ORDER BY temporada DESC");
+        $stmt->execute();
+        $filters['temporadas'] = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'temporada');
+
+        $filters['estados']      = ['Programado', 'En Juego', 'Finalizado', 'Suspendido'];
+        $filters['conferencias'] = ['Este', 'Oeste'];
+
+        connect::close($conexion);
+        return $filters;
     }
 
-    function select_one_evento($id) {
-        $sql = "SELECT ev.id_evento, ev.nombre, ev.tipo,
-                       ev.fecha_inicio, ev.fecha_fin,
-                       ev.descripcion, ev.imagen_url,
-                       ciu.nombre AS ciudad,
-                       ciu.estadio_principal AS estadio
-                FROM eventos ev
-                JOIN ciudades ciu ON ev.id_ciudad = ciu.id_ciudad
-                WHERE ev.id_evento = :id";
+    /* ── Detalle de un ticket ───────────────────────────────── */
+    function getDetail($id, $tipo)
+    {
+        $conexion = connect::con();
+        $res = null;
 
-        $con  = connect::con();
-        $stmt = $con->prepare($sql);
-        $stmt->execute([':id' => $id]);
-        return $stmt->fetch();
+        if ($tipo === 'evento') {
+            $sql = "SELECT e.*,
+                        c.nombre            AS ciudad,
+                        c.estado            AS estado_ciudad,
+                        c.estadio_principal AS estadio,
+                        c.latitud, c.longitud,
+                        c.capacidad_estadio AS capacidad
+                    FROM eventos e
+                    JOIN ciudades c ON e.id_ciudad = c.id_ciudad
+                    WHERE e.id_evento = ?";
+            $stmt = $conexion->prepare($sql);
+            $stmt->execute([$id]);
+            $res = $stmt->fetch(PDO::FETCH_ASSOC);
+        } else {
+            $sql = "SELECT p.*,
+                        el.nombre          AS equipo_local,
+                        ev.nombre          AS equipo_visitante,
+                        el.abreviacion     AS abrev_local,
+                        ev.abreviacion     AS abrev_visitante,
+                        el.color_principal AS color_local,
+                        ev.color_principal AS color_visitante,
+                        el.imagen_logo     AS logo_local,
+                        ev.imagen_logo     AS logo_visitante,
+                        cl.nombre            AS ciudad,
+                        cl.estadio_principal AS estadio,
+                        cl.latitud, cl.longitud,
+                        cl.capacidad_estadio AS capacidad
+                    FROM partidos p
+                    JOIN equipos el ON p.id_equipo_local    = el.id_equipo
+                    JOIN equipos ev ON p.id_equipo_visitante = ev.id_equipo
+                    JOIN ciudades cl ON el.id_ciudad         = cl.id_ciudad
+                    WHERE p.id_partido = ?";
+            $stmt = $conexion->prepare($sql);
+            $stmt->execute([$id]);
+            $res = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($res) {
+                $stmt2 = $conexion->prepare("SELECT * FROM jugadores WHERE id_equipo = ? AND activo = 1");
+                $stmt2->execute([$res['id_equipo_local']]);
+                $res['jugadores_local'] = $stmt2->fetchAll(PDO::FETCH_ASSOC);
+
+                $stmt2->execute([$res['id_equipo_visitante']]);
+                $res['jugadores_visitante'] = $stmt2->fetchAll(PDO::FETCH_ASSOC);
+            }
+        }
+
+        connect::close($conexion);
+        return $res;
     }
 
-    function select_partido_full($id) {
-        $con = connect::con();
-
-        $sql = "SELECT
-                    p.id_partido, p.fecha, p.hora, p.estado, p.temporada,
-                    p.puntos_local, p.puntos_visitante,
-                    el.id_equipo        AS id_local,
-                    el.nombre           AS nombre_local,
-                    el.abreviacion      AS abr_local,
-                    el.color_principal  AS color_local,
-                    el.imagen_logo      AS logo_local,
-                    el.conferencia      AS conf_local,
-                    ev.id_equipo        AS id_visitante,
-                    ev.nombre           AS nombre_visitante,
-                    ev.abreviacion      AS abr_visitante,
-                    ev.color_principal  AS color_visitante,
-                    ev.imagen_logo      AS logo_visitante,
-                    ev.conferencia      AS conf_visitante,
-                    ciu.nombre              AS ciudad,
-                    ciu.estadio_principal   AS estadio,
-                    ciu.capacidad_estadio,
-                    ciu.imagen_url          AS imagen_estadio
-                FROM partidos p
-                JOIN equipos el   ON p.id_equipo_local     = el.id_equipo
-                JOIN equipos ev   ON p.id_equipo_visitante = ev.id_equipo
-                JOIN ciudades ciu ON el.id_ciudad           = ciu.id_ciudad
-                WHERE p.id_partido = :id";
-
-        $stmt = $con->prepare($sql);
-        $stmt->execute([':id' => $id]);
-        $partido = $stmt->fetch();
-
-        if (!$partido) return null;
-
-        $sqlJ = "SELECT nombre, apellido, posicion, numero_camiseta,
-                        imagen_url, altura_metros, peso_kg, nacionalidad
-                 FROM jugadores
-                 WHERE id_equipo = :equipo AND activo = 1
-                 ORDER BY numero_camiseta ASC";
-
-        $stmt2 = $con->prepare($sqlJ);
-        $stmt2->execute([':equipo' => $partido['id_local']]);
-        $partido['jugadores_local'] = $stmt2->fetchAll();
-
-        $stmt3 = $con->prepare($sqlJ);
-        $stmt3->execute([':equipo' => $partido['id_visitante']]);
-        $partido['jugadores_visitante'] = $stmt3->fetchAll();
-
-        return $partido;
+    /* ── Ciudades para el mapa principal ────────────────────── */
+    function getCiudades()
+    {
+        $conexion = connect::con();
+        $sql = "SELECT c.*,
+                    COUNT(DISTINCT e.id_evento) AS total_eventos
+                FROM ciudades c
+                LEFT JOIN eventos e ON e.id_ciudad = c.id_ciudad
+                WHERE c.latitud IS NOT NULL AND c.longitud IS NOT NULL
+                GROUP BY c.id_ciudad";
+        $stmt = $conexion->prepare($sql);
+        $stmt->execute();
+        $res = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        connect::close($conexion);
+        return $res;
     }
 }

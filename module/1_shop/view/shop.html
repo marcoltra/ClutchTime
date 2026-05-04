@@ -1,22 +1,180 @@
-﻿<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+/* ── Shop layout ────────────────────────────────────────────── */
+#shop-layout {
+  display: flex; gap: 24px; align-items: flex-start; margin-top: 20px;
+}
+#shop-sidebar {
+  width: 255px; flex-shrink: 0;
+  display: flex; flex-direction: column; gap: 10px;
+  position: sticky; top: 72px;
+  max-height: calc(100vh - 82px); overflow-y: auto;
+  padding-right: 2px; padding-bottom: 16px;
+}
+#shop-sidebar::-webkit-scrollbar { width: 4px; }
+#shop-sidebar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.1); border-radius: 2px; }
+#shop-main { flex: 1; min-width: 0; }
+
+@media (max-width: 860px) {
+  #shop-layout { flex-direction: column; }
+  #shop-sidebar { width: 100%; position: static; max-height: none; }
+}
+
+/* ── Card image header ──────────────────────────────────────── */
+.tc-img-header {
+  height: 148px; border-radius: 10px 10px 0 0; margin: -20px -20px 14px;
+  overflow: hidden; position: relative; display: flex;
+  align-items: center; justify-content: center; flex-shrink: 0;
+}
+.tc-img-header img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .5s; }
+.ticket-card:hover .tc-img-header img { transform: scale(1.05); }
+.tc-img-fallback {
+  width: 100%; height: 100%; display: flex; align-items: center;
+  justify-content: center; font-size: 3.5rem;
+}
+.tc-img-overlay {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  padding: 10px 14px;
+  background: linear-gradient(to top, rgba(0,0,0,.75) 0%, transparent 100%);
+}
+
+/* ── VS header (partidos) ───────────────────────────────────── */
+.tc-vs-header {
+  height: 148px; border-radius: 10px 10px 0 0; margin: -20px -20px 14px;
+  overflow: hidden; position: relative; display: flex;
+  align-items: center; justify-content: space-between;
+  padding: 0 20px; gap: 10px; flex-shrink: 0;
+}
+.tc-vs-team-blk { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; }
+.tc-vs-badge {
+  width: 56px; height: 56px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Barlow Condensed', sans-serif; font-weight: 900;
+  font-size: .9rem; color: #fff; border: 2px solid rgba(255,255,255,.18); overflow: hidden;
+}
+.tc-vs-badge img { width: 75%; height: 75%; object-fit: contain; }
+.tc-vs-team-lbl { font-size: .62rem; color: #aaa; text-align: center; font-weight: 600; line-height: 1.2; max-width: 70px; }
+.tc-vs-sep { font-family: 'Barlow Condensed', sans-serif; font-size: 1.6rem; font-weight: 900; color: rgba(255,255,255,.22); flex-shrink: 0; }
+
+/* ── Spinner ────────────────────────────────────────────────── */
+.shop-spinner {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: center;
+  padding: 80px 0; gap: 14px; color: #555; font-size: .9rem;
+}
+.shop-spinner::before {
+  content: ''; width: 28px; height: 28px; border-radius: 50%;
+  border: 3px solid rgba(255,92,0,.2); border-top-color: #FF5C00;
+  animation: shopSpin .7s linear infinite;
+}
+@keyframes shopSpin { to { transform: rotate(360deg); } }
+
+/* ── Results info ───────────────────────────────────────────── */
+#shop-results-info { font-size: .8rem; color: #555; margin-bottom: 14px; min-height: 18px; }
+
+/* ── Detail extras ──────────────────────────────────────────── */
+.detail-img-wrap {
+  border-radius: 14px; overflow: hidden; aspect-ratio: 16/9;
+  background: #141414; margin-bottom: 16px; position: relative;
+}
+.detail-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.detail-img-fb {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; font-size: 5rem; background: #141414; color: #333;
+}
+</style>
+
 <div id="shop-wrapper">
-
   <div class="shop-hero">
-    <h1>Tienda Oficial</h1>
-    <p>Consigue tus entradas para vivir el baloncesto en el estadio o desde casa</p>
+    <h1>🏀 Entradas NBA</h1>
+    <p>Encuentra entradas para todos los eventos y partidos de la NBA</p>
   </div>
 
-  <div class="filters"></div>
+  <div id="shop-layout">
 
-  <div id="shop-tickets-grid"></div>
+    <!-- ── SIDEBAR FILTROS ──────────────────────────────────── -->
+    <aside id="shop-sidebar">
 
-  <div id="shop-ticket-detail" style="display:none;"></div>
+      <div class="sf-group">
+        <span class="sf-group-label">Tipo</span>
+        <div class="sf-tabs">
+          <button class="sf-tab sf-active" data-tipo="todos">Todos</button>
+          <button class="sf-tab" data-tipo="evento">Eventos</button>
+          <button class="sf-tab" data-tipo="partido">Partidos</button>
+        </div>
+      </div>
 
-  <div class="shop-main-map-wrap">
-    <p class="shop-main-map-label">🗺 Eventos y partidos por ciudad</p>
-    <div id="shop-main-map"></div>
+      <div class="sf-group" id="sf-g-tipo-evt">
+        <span class="sf-group-label">Tipo de evento</span>
+        <div class="sf-check-list" id="sf-list-tipo-evento"></div>
+      </div>
+
+      <div class="sf-group">
+        <span class="sf-group-label">Equipo</span>
+        <div class="sf-check-list" id="sf-list-equipos"></div>
+      </div>
+
+      <div class="sf-group">
+        <span class="sf-group-label">Ciudad</span>
+        <div class="sf-check-list" id="sf-list-ciudades"></div>
+      </div>
+
+      <div class="sf-group" id="sf-g-temporada">
+        <span class="sf-group-label">Temporada</span>
+        <div class="sf-field">
+          <select id="sf-sel-temporada" class="sf-select">
+            <option value="">Todas</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="sf-group">
+        <span class="sf-group-label">Estado del partido</span>
+        <div class="sf-check-list" id="sf-list-estados"></div>
+      </div>
+
+      <div class="sf-group">
+        <span class="sf-group-label">Precio máximo</span>
+        <div class="sf-price-vals">
+          <span>0 €</span><span id="sf-price-val">250 €</span>
+        </div>
+        <div class="sf-price-slider">
+          <div class="sf-track"></div>
+          <div class="sf-fill" id="sf-price-fill" style="width:100%"></div>
+          <input type="range" class="sf-range" id="sf-price-range" min="0" max="250" value="250" step="5">
+        </div>
+      </div>
+
+      <button id="sf-btn-clear" class="sf-clear" style="width:100%;margin-top:2px">✕ Limpiar filtros</button>
+    </aside>
+
+    <!-- ── MAIN ────────────────────────────────────────────── -->
+    <main id="shop-main">
+
+      <!-- Lista -->
+      <div id="shop-list-view">
+        <div id="shop-results-info"></div>
+        <div id="shop-tickets-grid">
+          <div class="shop-spinner">Cargando entradas…</div>
+        </div>
+      </div>
+
+      <!-- Detalle -->
+      <div id="shop-detail-view" style="display:none">
+        <button class="tc-btn-back" id="btn-back-list">← Volver a resultados</button>
+        <div id="shop-detail-content"></div>
+        <div class="pd-map-section" style="margin-top:22px">
+          <p class="pd-map-label">📍 Ubicación del recinto</p>
+          <div id="detail-map" class="detail-map"></div>
+        </div>
+      </div>
+
+      <!-- Mapa principal -->
+      <div id="shop-map-wrap" class="shop-main-map-wrap">
+        <p class="shop-main-map-label">📍 Todos los recintos NBA</p>
+        <div id="shop-main-map"></div>
+      </div>
+
+    </main>
   </div>
-
 </div>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="module/1_shop/model/ctrl_shop.js"></script>
+
+<script src="module/1_shop/model/ctrl_shop.js"></script>
