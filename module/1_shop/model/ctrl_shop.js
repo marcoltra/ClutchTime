@@ -2,6 +2,7 @@
 
 var mainMap      = null; // mapa principal Leaflet
 var detailMap    = null; // mapa de detalle
+var currentPage  = 1;   // página activa en paginación
 var activeFilter = {     // estado de filtros
   tipo:        'todos',
   search:      '',
@@ -73,12 +74,10 @@ function readURLParams() {
 }
 
 /* ── Petición AJAX con filtros activos ─────────────────────── */
-var _searchTimer = null;
+var ITEMS_PAGE = 9;
 
-function ajaxForSearch() {
-  var f   = activeFilter;
-  var url = 'module/1_shop/ctrl/ctrl_shop.php?op=shopAll' +
-    '&tipo='        + encodeURIComponent(f.tipo) +
+function buildFilterQuery(f) {
+  return '&tipo='        + encodeURIComponent(f.tipo) +
     '&search='      + encodeURIComponent(f.search) +
     '&tiposEvento=' + encodeURIComponent(JSON.stringify(f.tiposEvento)) +
     '&equipos='     + encodeURIComponent(JSON.stringify(f.equipos)) +
@@ -86,6 +85,15 @@ function ajaxForSearch() {
     '&temporada='   + encodeURIComponent(f.temporada) +
     '&estados='     + encodeURIComponent(JSON.stringify(f.estados)) +
     '&precioMax='   + f.precioMax;
+}
+
+function ajaxForSearch(limit, offset) {
+  if (limit  === undefined) limit  = ITEMS_PAGE;
+  if (offset === undefined) offset = 0;
+  var url = 'module/1_shop/ctrl/ctrl_shop.php?op=shopAll' +
+    buildFilterQuery(activeFilter) +
+    '&limit='  + limit +
+    '&offset=' + offset;
 
   ajaxPromise(url, 'GET', 'json')
     .then(function(data) {
@@ -148,6 +156,7 @@ function buildCheckList(containerId, items, filterKey) {
 
     var chk = label.querySelector('.sf-check');
     chk.checked = activeFilter[filterKey].includes(item);
+    label.classList.toggle('sf-check-active', chk.checked);
     chk.addEventListener('change', function() {
       var val = this.value;
       if (this.checked) {
@@ -155,6 +164,7 @@ function buildCheckList(containerId, items, filterKey) {
       } else {
         activeFilter[filterKey] = activeFilter[filterKey].filter(function(v) { return v !== val; });
       }
+      label.classList.toggle('sf-check-active', this.checked);
       applyFilters();
     });
   });
@@ -178,6 +188,7 @@ function buildEquipoList(equipos) {
 
     var chk = label.querySelector('.sf-check');
     chk.checked = activeFilter.equipos.includes(eq.nombre);
+    label.classList.toggle('sf-check-active', chk.checked);
     chk.addEventListener('change', function() {
       var val = this.value;
       if (this.checked) {
@@ -185,6 +196,7 @@ function buildEquipoList(equipos) {
       } else {
         activeFilter.equipos = activeFilter.equipos.filter(function(v) { return v !== val; });
       }
+      label.classList.toggle('sf-check-active', this.checked);
       applyFilters();
     });
   });
@@ -278,6 +290,7 @@ function clearAllFilters() {
 function applyFilters() {
   filter_button('save');
   ajaxForSearch();
+  pagination();
 }
 
 /* ── Renderiza tarjetas ────────────────────────────────────── */
@@ -614,6 +627,76 @@ function updateFiltersFromResults(tickets) {
   buildEquipoList(equipos.map(function(n) { return { nombre: n }; }));
 }
 
+function pagination() {
+  var f = activeFilter;
+  var hasFilters = f.search !== '' || f.tiposEvento.length > 0 || f.equipos.length > 0 ||
+                   f.ciudades.length > 0 || f.temporada !== '' || f.estados.length > 0 ||
+                   f.precioMax < 250;
+
+  var url = hasFilters
+    ? 'module/1_shop/ctrl/ctrl_shop.php?op=shopCountFiltros' + buildFilterQuery(f)
+    : 'module/1_shop/ctrl/ctrl_shop.php?op=shopCountAll&tipo=' + encodeURIComponent(f.tipo);
+
+  ajaxPromise(url, 'GET', 'json')
+    .then(function(data) {
+      var total     = data.total || 0;
+      var num_pages = Math.ceil(total / ITEMS_PAGE);
+      renderPagination(num_pages);
+    })
+    .catch(function(e) { console.error('pagination', e); });
+}
+
+function goToPage(page, numPages) {
+  currentPage = page;
+  document.querySelectorAll('.pag-btn[data-page]').forEach(function(b) { b.classList.remove('pag-active'); });
+  var activeBtn = document.querySelector('.pag-btn[data-page="' + page + '"]');
+  if (activeBtn) activeBtn.classList.add('pag-active');
+  var prevBtn = document.getElementById('pag-prev');
+  var nextBtn = document.getElementById('pag-next');
+  if (prevBtn) prevBtn.style.display = page <= 1 ? 'none' : '';
+  if (nextBtn) nextBtn.style.display = page >= numPages ? 'none' : '';
+  ajaxForSearch(ITEMS_PAGE, ITEMS_PAGE * (page - 1));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderPagination(num_pages) {
+  var container = document.getElementById('shop-pagination');
+  if (!container) return;
+  container.innerHTML = '';
+  if (num_pages <= 1) return;
+  currentPage = 1;
+
+  var prevBtn = document.createElement('button');
+  prevBtn.id = 'pag-prev';
+  prevBtn.className = 'pag-btn pag-nav';
+  prevBtn.textContent = '‹';
+  prevBtn.style.display = 'none';
+  prevBtn.addEventListener('click', function() {
+    if (currentPage > 1) goToPage(currentPage - 1, num_pages);
+  });
+  container.appendChild(prevBtn);
+
+  for (var i = 1; i <= num_pages; i++) {
+    (function(page) {
+      var btn = document.createElement('button');
+      btn.className = 'pag-btn' + (page === 1 ? ' pag-active' : '');
+      btn.setAttribute('data-page', page);
+      btn.textContent = page;
+      btn.addEventListener('click', function() { goToPage(page, num_pages); });
+      container.appendChild(btn);
+    })(i);
+  }
+
+  var nextBtn = document.createElement('button');
+  nextBtn.id = 'pag-next';
+  nextBtn.className = 'pag-btn pag-nav';
+  nextBtn.textContent = '›';
+  nextBtn.addEventListener('click', function() {
+    if (currentPage < num_pages) goToPage(currentPage + 1, num_pages);
+  });
+  container.appendChild(nextBtn);
+}
+
 /* ── Utilidad: escapar HTML ────────────────────────────────── */
 function escHtml(str) {
   if (!str) return '';
@@ -621,22 +704,11 @@ function escHtml(str) {
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
     .replace(/"/g,'&quot;');
 }
-document.addEventListener('DOMContentLoaded', function() {
-  filter_button('load');
-
-  var hsInput = document.getElementById('hs-input');
-  if (hsInput && activeFilter.search) hsInput.value = activeFilter.search;
-  setTipoTab(activeFilter.tipo);
-
-  readURLParams();
-  loadFilters();
-  bindFilterEvents();
-
-  if (activeFilter._pendingId) {
-    showDetail(activeFilter._pendingId, activeFilter._pendingTipo);
-    delete activeFilter._pendingId;
-    delete activeFilter._pendingTipo;
-  }
-
-  applyFilters();
+$(document).ready(function() {
+    filter_button('load');
+    readURLParams();
+    bindFilterEvents();
+    loadFilters();
+    ajaxForSearch();
+    pagination();
 });

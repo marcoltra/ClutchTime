@@ -19,6 +19,16 @@
   #shop-sidebar { width: 100%; position: static; max-height: none; }
 }
 
+/* ── Ticket card ────────────────────────────────────────────── */
+.ticket-card {
+  background: #111; border: 1px solid #222; border-radius: 12px;
+  padding: 20px; display: flex; flex-direction: column; gap: 8px;
+  transition: border-color .2s, transform .2s;
+  cursor: default;
+}
+.ticket-card:hover { border-color: #FF5C00; transform: translateY(-3px); }
+.ticket-card.destacado { border-color: #ff9500; }
+
 /* ── Card image header ──────────────────────────────────────── */
 .tc-img-header {
   height: 148px; border-radius: 10px 10px 0 0; margin: -20px -20px 14px;
@@ -67,8 +77,30 @@
 }
 @keyframes shopSpin { to { transform: rotate(360deg); } }
 
+/* ── Grid de tickets ────────────────────────────────────────── */
+#shop-tickets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+@media (max-width: 1100px) { #shop-tickets-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px)  { #shop-tickets-grid { grid-template-columns: 1fr; } }
+
 /* ── Results info ───────────────────────────────────────────── */
 #shop-results-info { font-size: .8rem; color: #555; margin-bottom: 14px; min-height: 18px; }
+
+/* ── Paginación ─────────────────────────────────────────────── */
+#shop-pagination { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin: 28px 0 12px; }
+.pag-btn {
+  min-width: 36px; height: 36px; padding: 0 10px;
+  background: #1a1a1a; color: #888; border: 1px solid #333;
+  border-radius: 6px; cursor: pointer; font-size: .85rem;
+  font-family: 'Barlow Condensed', sans-serif; font-weight: 600;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.pag-btn:hover  { background: #2a2a2a; color: #F5F0E8; border-color: #555; }
+.pag-btn.pag-active { background: #FF5C00; color: #fff; border-color: #FF5C00; }
+.pag-btn.pag-nav { padding: 0 14px; color: #777; font-size: 1.1rem; }
 
 /* ── Detail extras ──────────────────────────────────────────── */
 .detail-img-wrap {
@@ -105,11 +137,6 @@
       <div class="sf-group" id="sf-g-tipo-evt">
         <span class="sf-group-label">Tipo de evento</span>
         <div class="sf-check-list" id="sf-list-tipo-evento"></div>
-      </div>
-
-      <div class="sf-group">
-        <span class="sf-group-label">Equipo</span>
-        <div class="sf-check-list" id="sf-list-equipos"></div>
       </div>
 
       <div class="sf-group">
@@ -155,6 +182,7 @@
         <div id="shop-tickets-grid">
           <div class="shop-spinner">Cargando entradas…</div>
         </div>
+        <div id="shop-pagination"></div>
       </div>
 
       <!-- Detalle -->

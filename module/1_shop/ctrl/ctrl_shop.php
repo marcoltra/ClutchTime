@@ -1,5 +1,5 @@
 <?php
-$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v7 copy/';
+$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v9/';
 include_once($path . "module/1_shop/model/DAO_shop.php");
 
 switch ($_GET['op'] ?? 'view') {
@@ -19,9 +19,32 @@ switch ($_GET['op'] ?? 'view') {
             'estados'     => json_decode($_GET['estados']     ?? '[]', true) ?: [],
             'precioMax'   => (int)($_GET['precioMax'] ?? 250),
         ];
+        $limit  = (int)($_GET['limit']  ?? 9);
+        $offset = (int)($_GET['offset'] ?? 0);
         $dao  = new DAOShop();
-        $data = $dao->selectAll($params);
+        $data = $dao->selectAll($params, $limit, $offset);
         echo json_encode($data ?: []);
+        break;
+
+    case 'shopCountAll':
+        $tipo = $_GET['tipo'] ?? 'todos';
+        $dao  = new DAOShop();
+        echo json_encode(['total' => $dao->countAll($tipo)]);
+        break;
+
+    case 'shopCountFiltros':
+        $params = [
+            'tipo'        => $_GET['tipo']      ?? 'todos',
+            'search'      => $_GET['search']    ?? '',
+            'tiposEvento' => json_decode($_GET['tiposEvento'] ?? '[]', true) ?: [],
+            'equipos'     => json_decode($_GET['equipos']     ?? '[]', true) ?: [],
+            'ciudades'    => json_decode($_GET['ciudades']    ?? '[]', true) ?: [],
+            'temporada'   => $_GET['temporada'] ?? '',
+            'estados'     => json_decode($_GET['estados']     ?? '[]', true) ?: [],
+            'precioMax'   => (int)($_GET['precioMax'] ?? 250),
+        ];
+        $dao = new DAOShop();
+        echo json_encode(['total' => $dao->countFiltros($params)]);
         break;
 
     case 'shopFilters':

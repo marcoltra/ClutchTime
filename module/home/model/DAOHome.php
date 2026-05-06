@@ -1,5 +1,5 @@
 <?php
-$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v7 copy/';
+$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v8/';
 include_once($path . "model/connect.php");
 
 class DAOHome

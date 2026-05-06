@@ -1,5 +1,5 @@
 <?php
-$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v7 copy/';
+$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v8/';
 include_once($path . "module/home/model/DAOHome.php");
 
 switch ($_GET['op'] ?? 'view') {

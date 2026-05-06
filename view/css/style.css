@@ -1276,6 +1276,14 @@ h4 { font-size: 1.15rem; }
   transition: color .15s;
 }
 .sf-check-label:hover { color: #fff; }
+.sf-check-label.sf-check-active {
+  color: #fff;
+  background: rgba(255,92,0,.12);
+  border-radius: 6px;
+  padding: 3px 8px;
+  margin: 0 -8px;
+}
+.sf-check-label.sf-check-active:hover { background: rgba(255,92,0,.2); }
 .sf-check { display: none; }
 .sf-check-box {
   width: 16px; height: 16px;

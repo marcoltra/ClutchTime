@@ -1,5 +1,5 @@
 <?php
-$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v7 copy/';
+$path = $_SERVER['DOCUMENT_ROOT'] . '/clutchtime_v9/';
 include_once($path . "model/connect.php");
 
 class DAOShop
@@ -10,8 +10,108 @@ class DAOShop
         'Otro'   => 70,  'Partido' => 75
     ];
 
+    /* ── Conteo simple por tipo (sin filtros detallados) ───── */
+    function countAll($tipo = 'todos')
+    {
+        $conexion = connect::con();
+        $total = 0;
+        if ($tipo === 'todos' || $tipo === 'evento') {
+            $stmt = $conexion->prepare("SELECT COUNT(*) AS c FROM eventos");
+            $stmt->execute();
+            $total += (int)$stmt->fetch(PDO::FETCH_ASSOC)['c'];
+        }
+        if ($tipo === 'todos' || $tipo === 'partido') {
+            $stmt = $conexion->prepare("SELECT COUNT(*) AS c FROM partidos");
+            $stmt->execute();
+            $total += (int)$stmt->fetch(PDO::FETCH_ASSOC)['c'];
+        }
+        connect::close($conexion);
+        return $total;
+    }
+
+    /* ── Conteo con todos los filtros activos ───────────────── */
+    function countFiltros($params = [])
+    {
+        $conexion  = connect::con();
+        $tipo      = $params['tipo']        ?? 'todos';
+        $search    = trim($params['search'] ?? '');
+        $tiposEvto = $params['tiposEvento'] ?? [];
+        $equipos   = $params['equipos']     ?? [];
+        $ciudades  = $params['ciudades']    ?? [];
+        $temporada = $params['temporada']   ?? '';
+        $estados   = $params['estados']     ?? [];
+        $precioMax = (int)($params['precioMax'] ?? 250);
+        $total     = 0;
+
+        if ($tipo === 'todos' || $tipo === 'evento') {
+            $tiposValidos = array_keys(array_filter(
+                ['Finals'=>200,'All-Star Game'=>150,'Playoffs'=>120,'Draft'=>85,'Summer League'=>60,'Regular Season'=>50,'Otro'=>70],
+                fn($p) => $p <= $precioMax
+            ));
+            $tiposEvtoFinal = empty($tiposEvto)
+                ? $tiposValidos
+                : array_values(array_intersect($tiposValidos, $tiposEvto));
+
+            if (!empty($tiposEvtoFinal)) {
+                $sql   = "SELECT COUNT(*) AS c FROM eventos e JOIN ciudades c ON e.id_ciudad = c.id_ciudad";
+                $where = [];
+                $bind  = [];
+                $ph    = implode(',', array_fill(0, count($tiposEvtoFinal), '?'));
+                $where[] = "e.tipo IN ($ph)";
+                $bind    = array_merge($bind, $tiposEvtoFinal);
+                if ($search !== '') { $where[] = "e.nombre LIKE ?"; $bind[] = '%' . $search . '%'; }
+                if (!empty($ciudades)) {
+                    $ph2 = implode(',', array_fill(0, count($ciudades), '?'));
+                    $where[] = "c.nombre IN ($ph2)";
+                    $bind = array_merge($bind, $ciudades);
+                }
+                $sql .= ' WHERE ' . implode(' AND ', $where);
+                $stmt = $conexion->prepare($sql);
+                $stmt->execute($bind);
+                $total += (int)$stmt->fetch(PDO::FETCH_ASSOC)['c'];
+            }
+        }
+
+        if (($tipo === 'todos' || $tipo === 'partido') && $precioMax >= 75) {
+            $sql   = "SELECT COUNT(*) AS c FROM partidos p
+                      JOIN equipos el  ON p.id_equipo_local    = el.id_equipo
+                      JOIN equipos ev  ON p.id_equipo_visitante = ev.id_equipo
+                      JOIN ciudades cl ON el.id_ciudad          = cl.id_ciudad";
+            $where = [];
+            $bind  = [];
+            if ($search !== '') {
+                $where[] = "(el.nombre LIKE ? OR ev.nombre LIKE ?)";
+                $bind[]  = '%' . $search . '%';
+                $bind[]  = '%' . $search . '%';
+            }
+            if (!empty($equipos)) {
+                $ph = implode(',', array_fill(0, count($equipos), '?'));
+                $where[] = "(el.nombre IN ($ph) OR ev.nombre IN ($ph))";
+                $bind    = array_merge($bind, $equipos, $equipos);
+            }
+            if (!empty($ciudades)) {
+                $ph = implode(',', array_fill(0, count($ciudades), '?'));
+                $where[] = "cl.nombre IN ($ph)";
+                $bind    = array_merge($bind, $ciudades);
+            }
+            if ($temporada !== '') { $where[] = "p.temporada = ?"; $bind[] = $temporada; }
+            if (!empty($estados)) {
+                $ph = implode(',', array_fill(0, count($estados), '?'));
+                $where[] = "p.estado IN ($ph)";
+                $bind    = array_merge($bind, $estados);
+            }
+            if ($where) $sql .= ' WHERE ' . implode(' AND ', $where);
+            $stmt = $conexion->prepare($sql);
+            $stmt->execute($bind);
+            $total += (int)$stmt->fetch(PDO::FETCH_ASSOC)['c'];
+        }
+
+        connect::close($conexion);
+        return $total;
+    }
+
     /* ── Todos los tickets (eventos + partidos unidos) ────── */
-    function selectAll($params = [])
+    function selectAll($params = [], $limit = 9, $offset = 0)
     {
         $conexion  = connect::con();
         $tipo      = $params['tipo']        ?? 'todos';
@@ -135,6 +235,8 @@ class DAOShop
 
             $results = array_merge($results, $partidos);
         }
+
+        $results = array_slice($results, $offset, $limit);
 
         connect::close($conexion);
         return $results;
