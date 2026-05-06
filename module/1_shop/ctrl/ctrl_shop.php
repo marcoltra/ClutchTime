@@ -65,9 +65,28 @@ switch ($_GET['op'] ?? 'view') {
         $dao  = new DAOShop();
         $data = $dao->getCiudades();
         echo json_encode($data ?: []);
-        break;
+    break;
 
-    default:
+    case 'count_related':
+        $ticket_tipo = $_POST['ticket_tipo'] ?? 'evento';
+        $id          = (int)($_POST['id'] ?? 0);
+        $dao         = new DAOShop();
+        echo json_encode(['total' => $dao->count_tickets_related($ticket_tipo, $id)]);
+    break;
+
+    case 'tickets_related':
+        $ticket_tipo = $_POST['ticket_tipo'] ?? 'evento';
+        $id          = (int)($_POST['id']     ?? 0);
+        $loaded      = (int)($_POST['loaded'] ?? 0);
+        $items       = (int)($_POST['items']  ?? 3);
+        $dao         = new DAOShop();
+        echo json_encode($dao->select_tickets_related($ticket_tipo, $id, $loaded, $items) ?: []);
+    break;
+
+
+    
+    
+        default:
         include("module/1_shop/view/shop.html");
         break;
 }

@@ -651,8 +651,7 @@ h4 { font-size: 1.15rem; }
 
 /* ── Wrapper ─────────────────────────────────────────────── */
 #shop-wrapper {
-  max-width: 1200px;
-  margin: 0 auto;
+  width: 100%;
   padding: 24px 24px 60px;
   font-family: var(--font-body);
   color: var(--c-light);
@@ -1259,12 +1258,7 @@ h4 { font-size: 1.15rem; }
   flex-direction: column;
   gap: 6px;
   flex: 1;
-  max-height: 170px;
-  overflow-y: auto;
-  padding-right: 2px;
 }
-.sf-check-list::-webkit-scrollbar { width: 4px; }
-.sf-check-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 2px; }
 .sf-check-label {
   display: flex;
   align-items: center;

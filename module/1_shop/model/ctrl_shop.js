@@ -391,6 +391,15 @@ function showDetail(id, tipo) {
       document.getElementById('shop-map-wrap').style.display   = 'none';
       document.getElementById('shop-detail-view').style.display = '';
 
+      /* Reset sección de relacionados */
+      var relSec = document.getElementById('related-tickets-section');
+      if (relSec) {
+        relSec.style.display = 'none';
+        relSec.querySelector('.related-list').innerHTML    = '';
+        relSec.querySelector('.related-more-wrap').innerHTML = '';
+      }
+      more_tickets_related(id, tipo);
+
       /* Destroy previous detail map */
       if (detailMap) { detailMap.remove(); detailMap = null; }
 
@@ -696,6 +705,83 @@ function renderPagination(num_pages) {
   });
   container.appendChild(nextBtn);
 }
+
+/* ── Tickets relacionados — estado ─────────────────────────── */
+var _relTotal  = 0;
+var _relLoaded = 0;
+var _relId     = 0;
+var _relTipo   = '';
+
+function loadTicketsRelated(loaded) {
+  ajaxPromise(
+    'module/1_shop/ctrl/ctrl_shop.php?op=tickets_related',
+    'POST', 'JSON',
+    { ticket_tipo: _relTipo, id: _relId, loaded: loaded, items: 3 }
+  ).then(function(data) {
+    var section = document.getElementById('related-tickets-section');
+    if (!section) return;
+    var list    = section.querySelector('.related-list');
+    var btnWrap = section.querySelector('.related-more-wrap');
+    if (!list || !btnWrap) return;
+
+    if (!Array.isArray(data) || !data.length) return;
+
+    data.forEach(function(t) {
+      var card = document.createElement('div');
+      card.className = 'ticket-card related-card' + (t.precio >= 150 ? ' destacado' : '');
+      card.innerHTML =
+        buildCardHeader(t) +
+        '<div class="tc-top">' +
+          '<span class="tc-tipo badge-pres">' + (t.tipo === 'evento' ? (EVT_ICONS[t.subtipo] || '🏀') + ' ' + t.subtipo : '⚡ Partido') + '</span>' +
+          (t.precio >= 150 ? '<span class="tc-dest">Destacado</span>' : '') +
+        '</div>' +
+        '<div class="tc-title">' + escHtml(t.nombre) + '</div>' +
+        '<div class="tc-meta">' + buildCardMeta(t) + '</div>' +
+        '<div class="tc-footer">' +
+          '<span class="tc-price">' + t.precio + ' €</span>' +
+          '<span class="tc-disp">Disponible</span>' +
+          '<button class="tc-btn" data-id="' + t.id + '" data-tipo="' + t.tipo + '">Ver detalle</button>' +
+        '</div>';
+      card.querySelector('.tc-btn').addEventListener('click', function() {
+        showDetail(parseInt(this.dataset.id), this.dataset.tipo);
+      });
+      list.appendChild(card);
+    });
+
+    _relLoaded = loaded + data.length;
+    btnWrap.innerHTML = '';
+    if (_relLoaded < _relTotal) {
+      var btn = document.createElement('button');
+      btn.className = 'related-more-btn tc-btn';
+      btn.textContent = 'Ver más entradas relacionadas';
+      btn.addEventListener('click', function() { loadTicketsRelated(_relLoaded); });
+      btnWrap.appendChild(btn);
+    }
+  }).catch(function() { console.error('error tickets_related'); });
+}
+
+function more_tickets_related(id, tipo) {
+  _relId     = id;
+  _relTipo   = tipo;
+  _relLoaded = 0;
+  _relTotal  = 0;
+
+  ajaxPromise(
+    'module/1_shop/ctrl/ctrl_shop.php?op=count_related',
+    'POST', 'JSON',
+    { ticket_tipo: tipo, id: id }
+  ).then(function(data) {
+    _relTotal = data.total || 0;
+    var section = document.getElementById('related-tickets-section');
+    if (!section) return;
+    section.style.display = _relTotal > 0 ? '' : 'none';
+    section.querySelector('.related-list').innerHTML    = '';
+    section.querySelector('.related-more-wrap').innerHTML = '';
+    if (_relTotal > 0) loadTicketsRelated(0);
+  }).catch(function() { console.error('error count_related'); });
+}
+
+
 
 /* ── Utilidad: escapar HTML ────────────────────────────────── */
 function escHtml(str) {

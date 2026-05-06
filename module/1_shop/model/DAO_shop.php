@@ -342,4 +342,107 @@ class DAOShop
         connect::close($conexion);
         return $res;
     }
+
+        /* ── Cuenta tickets relacionados ───────────────────────────── */
+    function count_tickets_related($ticket_tipo, $id)
+    {
+        $conexion = connect::con();
+        $id = (int)$id;
+        
+        if ($ticket_tipo === 'evento') {
+            $stmt = $conexion->prepare(
+                "SELECT COUNT(*) AS n FROM eventos
+                 WHERE tipo = (SELECT tipo FROM eventos WHERE id_evento = ?)
+                 AND id_evento != ?"
+            );
+            $stmt->execute([$id, $id]);
+        } else {
+            $stmt = $conexion->prepare(
+                "SELECT COUNT(*) AS n FROM partidos
+                 WHERE id_partido != ?
+                 AND (
+                     id_equipo_local    = (SELECT id_equipo_local    FROM partidos WHERE id_partido = ?) OR
+                     id_equipo_local    = (SELECT id_equipo_visitante FROM partidos WHERE id_partido = ?) OR
+                     id_equipo_visitante = (SELECT id_equipo_local   FROM partidos WHERE id_partido = ?) OR
+                     id_equipo_visitante = (SELECT id_equipo_visitante FROM partidos WHERE id_partido = ?)
+                 )"
+            );
+            $stmt->execute([$id, $id, $id, $id, $id]);
+        }
+
+        $res = $stmt->fetch(PDO::FETCH_ASSOC);
+        connect::close($conexion);
+        return (int)($res['n'] ?? 0);
+    }
+
+    /* ── Tickets relacionados paginados ─────────────────────────── */
+    function select_tickets_related($ticket_tipo, $id, $loaded, $items)
+    {
+        $conexion = connect::con();
+        $id     = (int)$id;
+        $loaded = (int)$loaded;
+        $items  = (int)$items;
+
+        if ($ticket_tipo === 'evento') {
+            $stmt = $conexion->prepare(
+                "SELECT 'evento' AS tipo, e.id_evento AS id, e.nombre,
+                     e.tipo AS subtipo, e.fecha_inicio AS fecha, e.fecha_fin,
+                     e.descripcion, e.imagen_url,
+                     c.nombre AS ciudad, c.estadio_principal AS estadio
+                 FROM eventos e
+                 JOIN ciudades c ON e.id_ciudad = c.id_ciudad
+                 WHERE e.tipo = (SELECT tipo FROM eventos WHERE id_evento = ?)
+                 AND e.id_evento != ?
+                 LIMIT ?, ?"
+            );
+            $stmt->bindValue(1, $id,     PDO::PARAM_INT);
+            $stmt->bindValue(2, $id,     PDO::PARAM_INT);
+            $stmt->bindValue(3, $loaded, PDO::PARAM_INT);
+            $stmt->bindValue(4, $items,  PDO::PARAM_INT);
+            $stmt->execute();
+        } else {
+            $stmt = $conexion->prepare(
+                "SELECT 'partido' AS tipo, p.id_partido AS id,
+                     CONCAT(el.nombre, ' vs ', ev.nombre) AS nombre,
+                     'Partido' AS subtipo, p.fecha, p.estado, p.temporada,
+                     p.puntos_local, p.puntos_visitante, p.imagen_url,
+                     el.nombre AS equipo_local,    ev.nombre AS equipo_visitante,
+                     el.abreviacion AS abrev_local, ev.abreviacion AS abrev_visitante,
+                     el.color_principal AS color_local, ev.color_principal AS color_visitante,
+                     cl.nombre AS ciudad, cl.estadio_principal AS estadio
+                 FROM partidos p
+                 JOIN equipos el  ON p.id_equipo_local    = el.id_equipo
+                 JOIN equipos ev  ON p.id_equipo_visitante = ev.id_equipo
+                 JOIN ciudades cl ON el.id_ciudad          = cl.id_ciudad
+                 WHERE p.id_partido != ?
+                 AND (
+                     p.id_equipo_local    = (SELECT id_equipo_local    FROM partidos WHERE id_partido = ?) OR
+                     p.id_equipo_local    = (SELECT id_equipo_visitante FROM partidos WHERE id_partido = ?) OR
+                     p.id_equipo_visitante = (SELECT id_equipo_local   FROM partidos WHERE id_partido = ?) OR
+                     p.id_equipo_visitante = (SELECT id_equipo_visitante FROM partidos WHERE id_partido = ?)
+                 )
+                 LIMIT ?, ?"
+            );
+            $stmt->bindValue(1, $id,     PDO::PARAM_INT);
+            $stmt->bindValue(2, $id,     PDO::PARAM_INT);
+            $stmt->bindValue(3, $id,     PDO::PARAM_INT);
+            $stmt->bindValue(4, $id,     PDO::PARAM_INT);
+            $stmt->bindValue(5, $id,     PDO::PARAM_INT);
+            $stmt->bindValue(6, $loaded, PDO::PARAM_INT);
+            $stmt->bindValue(7, $items,  PDO::PARAM_INT);
+            $stmt->execute();
+        }
+
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        connect::close($conexion);
+
+        $precios = ['Finals'=>200,'All-Star Game'=>150,'Playoffs'=>120,'Draft'=>85,
+                    'Summer League'=>60,'Regular Season'=>50,'Otro'=>70,'Partido'=>75];
+        foreach ($rows as &$row) {
+            $row['precio'] = $precios[$row['subtipo']] ?? 70;
+        }
+        unset($row);
+
+        return $rows;
+    }
 }
